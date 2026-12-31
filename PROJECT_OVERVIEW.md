@@ -8,7 +8,7 @@ Mazzy Money is a personal finance web app. It connects to your bank through **Pl
 
 | Part | Stack | Location |
 |---|---|---|
-| Backend API | Node, Express 5, TypeScript, Prisma 6, `node-cron` | `backend/` |
+| Backend API | Bun, Hono, TypeScript, Prisma 6 (writes) and SQL (reads), `node-cron` | `backend/` |
 | Database | PostgreSQL (`mazzy_money`) | local, port 5432 |
 | Frontend | React 19, Create React App, Tailwind 3, Recharts, d3 | `frontend/` |
 | Bank data | Plaid (`PLAID_ENV=production`, real bank) | `backend/src/routes/plaid.ts` |

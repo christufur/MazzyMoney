@@ -1,6 +1,5 @@
 import path from 'path';
 import { config as loadEnv } from 'dotenv';
-import bcrypt from 'bcryptjs';
 
 import { prisma } from '../src/lib/prisma';
 import { BudgetAlertService } from '../src/services/budgetAlertService';
@@ -32,7 +31,7 @@ async function main() {
     create: {
       email: recipient,
       fullName: 'SMTP Smoke Test User',
-      passwordHash: await bcrypt.hash('SuperSecure!42', 10)
+      passwordHash: await Bun.password.hash('SuperSecure!42', { algorithm: 'bcrypt', cost: 10 })
     }
   });
 

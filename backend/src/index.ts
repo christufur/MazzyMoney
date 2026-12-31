@@ -1,7 +1,5 @@
-import express, { Request, Response } from 'express';
-import dotenv from 'dotenv';
 import path from 'path';
-import fs from 'fs';
+import { Hono } from 'hono';
 import cron from 'node-cron';
 import { prisma } from './lib/prisma';
 import { TransactionSyncService } from './services/transactionSyncService';
@@ -22,37 +20,45 @@ import { importRouter } from './routes/import';
 import settingsRoutes from './routes/settings';
 import monthNotesRoutes from './routes/monthNotes';
 import { NotifyService, appTimeZone } from './services/notifyService';
+import { jsonBody } from './http/body';
+import { serveWeb } from './http/web';
+import type { AppEnv } from './http/types';
 
-dotenv.config();
-
-export const app = express();
-const port = process.env.PORT || 8000;
+export const app = new Hono<AppEnv>({ strict: false });
+const port = Number(process.env.PORT || 8000);
 
 // Built frontend (served by this process so there is one origin, one port, no CORS).
 const webDir = process.env.WEB_DIR ?? path.resolve(__dirname, '../../frontend/dist');
-const hasWebBuild = fs.existsSync(path.join(webDir, 'index.html'));
 
-// Middleware
-// CSV import parses its own 6 MB body, so its router mounts ahead of the app-wide parser.
-app.use('/api/accounts/manual', importRouter);
-app.use(express.json());
+app.onError((error, c) => {
+  console.error('Unhandled error:', error);
+  return c.json({ error: 'Internal server error' }, 500);
+});
+
+// CSV import reads its own 6 MB body, so its router mounts ahead of the app-wide limit.
+app.route('/api/accounts/manual', importRouter);
+app.use('*', jsonBody({
+  maxBytes: 100 * 1024,
+  tooLarge: (c) => c.json({ error: 'Request body is too large' }, 413),
+  malformed: (c) => c.json({ error: 'Body must be valid JSON' }, 400),
+}));
 
 // Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/plaid', plaidRoutes);
-app.use('/api/transactions', transactionRoutes); // New cached transactions route
-app.use('/api/categories', categoryRoutes); // The one display-category list
-app.use('/api/accounts', accountsRouter); // New cached accounts route
-app.use('/api/budgets', budgets);
-app.use('/api/analytics', analyticsRoutes);
-app.use('/api/recurring', recurringRoutes);
-app.use('/api/rules', rulesRoutes);
-app.use('/api/networth', netWorthRouter);
-app.use('/api/settings', settingsRoutes); // ntfy topic + toggles (E2)
-app.use('/api/month-notes', monthNotesRoutes); // monthly close (E7)
+app.route('/api/auth', authRoutes);
+app.route('/api/plaid', plaidRoutes);
+app.route('/api/transactions', transactionRoutes); // New cached transactions route
+app.route('/api/categories', categoryRoutes); // The one display-category list
+app.route('/api/accounts', accountsRouter); // New cached accounts route
+app.route('/api/budgets', budgets);
+app.route('/api/analytics', analyticsRoutes);
+app.route('/api/recurring', recurringRoutes);
+app.route('/api/rules', rulesRoutes);
+app.route('/api/networth', netWorthRouter);
+app.route('/api/settings', settingsRoutes); // ntfy topic + toggles (E2)
+app.route('/api/month-notes', monthNotesRoutes); // monthly close (E7)
 
 // Health check endpoint
-app.get('/health', async (req: Request, res: Response) => {
+app.get('/health', async (c) => {
   try {
     // Check database connection
     await prisma.$queryRaw`SELECT 1`;
@@ -60,17 +66,17 @@ app.get('/health', async (req: Request, res: Response) => {
     // Check sync status: one row per connected bank on the whole server (cost rule 6.5 #5).
     const activeUsers = await prisma.plaidItem.count();
 
-    res.json({
+    return c.json({
       status: 'healthy',
       database: 'connected',
       activeUsers,
       timestamp: new Date().toISOString()
     });
   } catch (error) {
-    res.status(500).json({
+    return c.json({
       status: 'unhealthy',
       error: 'Database connection failed'
-    });
+    }, 500);
   }
 });
 
@@ -104,16 +110,16 @@ const setupBackgroundSync = () => {
 };
 
 // Manual sync endpoint for testing
-app.post('/api/admin/sync-all', async (req: Request, res: Response) => {
+app.post('/api/admin/sync-all', async (c) => {
   // No key configured means the endpoint stays off, rather than accepting any key.
   const expectedAdminKey = process.env.ADMIN_API_KEY;
 
   if (!expectedAdminKey) {
-    return res.status(503).json({ error: 'Admin endpoint disabled' });
+    return c.json({ error: 'Admin endpoint disabled' }, 503);
   }
 
-  if (req.body?.adminKey !== expectedAdminKey) {
-    return res.status(401).json({ error: 'Unauthorized' });
+  if (c.var.body.adminKey !== expectedAdminKey) {
+    return c.json({ error: 'Unauthorized' }, 401);
   }
 
   try {
@@ -122,26 +128,20 @@ app.post('/api/admin/sync-all', async (req: Request, res: Response) => {
       console.error('Admin sync failed:', error);
     });
 
-    res.json({ 
+    return c.json({
       message: 'Background sync started',
       timestamp: new Date().toISOString()
     });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to start sync' });
+    return c.json({ error: 'Failed to start sync' }, 500);
   }
 });
 
-// Frontend: static assets plus the SPA fallback for client-side routes (/overview, /budgets, ...).
-if (hasWebBuild) {
-  app.use(express.static(webDir));
+// An unknown API address is a JSON 404, never the web page.
+app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
-  // Any GET that is not an API call or the health check gets index.html so the router can take over.
-  app.get(/^(?!\/api(?:\/|$)|\/health(?:\/|$)).*/, (req: Request, res: Response) => {
-    res.sendFile(path.join(webDir, 'index.html'));
-  });
-} else {
-  console.log(`⚠️  No frontend build found at ${webDir}; serving API only`);
-}
+// Frontend: static assets plus index.html for client-side routes (/overview, /budgets, ...).
+app.get('*', serveWeb(webDir));
 
 // Start the server
 const startServer = async () => {
@@ -156,10 +156,9 @@ const startServer = async () => {
       setupBackgroundSync();
     }
 
-    app.listen(port, () => {
-      console.log(`🚀 Server running on http://localhost:${port}`);
-      console.log(`🏦 Money App Backend v2.0.0 with sync & caching`);
-    });
+    // Plaid calls can take a while; Bun's default would drop the connection after 10 quiet seconds.
+    Bun.serve({ port, fetch: app.fetch, idleTimeout: 120, maxRequestBodySize: 16 * 1024 * 1024 });
+    console.log(`🚀 Server running on http://localhost:${port}`);
   } catch (error) {
     console.error('❌ Failed to start server:', error);
     process.exit(1);
@@ -181,6 +180,6 @@ process.on('SIGTERM', async () => {
 
 export { startServer };
 
-if (require.main === module) {
+if (Bun.main === __filename) {
   startServer();
 }

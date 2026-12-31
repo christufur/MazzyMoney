@@ -21,17 +21,18 @@ import {
   notificationMoney,
   notificationMoneyWhole,
 } from './notifyService';
-import type { PlaidItem } from '../../prisma/generated/prisma';
+import type { PlaidItem, Prisma } from '../../prisma/generated/prisma';
 
 /** Plaid's maximum page size. */
 const PAGE_SIZE = 500;
+/** Rows written per database transaction. */
+const WRITE_BATCH_SIZE = 500;
 /** Pause between Items so a server-wide sweep stays under Plaid's rate limits. */
 const ITEM_PAUSE_MS = 1000;
 // History older than this arrives already reviewed: the queue is for what is new, not the past year.
 const REVIEW_WINDOW_DAYS = 14;
 
 type ItemStatusName = 'ACTIVE' | 'SYNCING' | 'LOGIN_REQUIRED' | 'ERROR';
-type CategorySourceName = 'PLAID' | 'RULE' | 'USER';
 
 /** Only the fields this service reads; structurally compatible with plaid's `Transaction`. */
 type PlaidTransactionLike = {
@@ -50,13 +51,6 @@ type PlaidTransactionLike = {
 };
 
 type RemovedTransactionLike = { transaction_id: string };
-
-type PendingCarryOver = {
-  notes: string | null;
-  reviewed: boolean;
-  primaryCategory: string | null;
-  categorySource: CategorySourceName;
-};
 
 export type SyncItemResult =
   | { skipped: true }
@@ -419,6 +413,10 @@ export class TransactionSyncService {
     }
   }
 
+  /**
+   * Stores the new rows in batches. Each batch is one lookup and one transaction: its posted rows
+   * and the pending rows they replace change together, so the user's notes can never be lost between.
+   */
   private static async applyAdded(
     userId: string,
     added: PlaidTransactionLike[],
@@ -428,43 +426,47 @@ export class TransactionSyncService {
   ): Promise<number> {
     let applied = 0;
 
-    for (const transaction of added) {
-      const accountId = accountIdByPlaidId.get(transaction.account_id);
-      if (!accountId) {
-        console.warn(
-          `Skipping Plaid transaction ${transaction.transaction_id}: unknown account ${transaction.account_id}`
-        );
-        continue;
-      }
+    for (const batch of batches(added)) {
+      const known = await this.loadKnownRows(batch);
+      const creates: Prisma.TransactionCreateManyInput[] = [];
+      const writes: Prisma.PrismaPromise<unknown>[] = [];
+      const replacedPendingIds: string[] = [];
+      const largeCharges = new Map<string, { amount: number; date: Date; name: string }>();
 
-      const existing = await prisma.transaction.findUnique({
-        where: { plaidTransactionId: transaction.transaction_id },
-      });
+      for (const transaction of batch) {
+        const accountId = accountIdByPlaidId.get(transaction.account_id);
+        if (!accountId) {
+          console.warn(
+            `Skipping Plaid transaction ${transaction.transaction_id}: unknown account ${transaction.account_id}`
+          );
+          continue;
+        }
 
-      if (existing && existing.userId !== userId) {
-        console.warn(
-          `Skipping Plaid transaction ${transaction.transaction_id}: it belongs to another user`
-        );
-        continue;
-      }
+        const existing = known.get(transaction.transaction_id);
+        if (existing && existing.userId !== userId) {
+          console.warn(
+            `Skipping Plaid transaction ${transaction.transaction_id}: it belongs to another user`
+          );
+          continue;
+        }
 
-      const carried = transaction.pending_transaction_id
-        ? await this.findPendingRow(userId, transaction.pending_transaction_id)
-        : null;
+        const pending = transaction.pending_transaction_id
+          ? known.get(transaction.pending_transaction_id)
+          : undefined;
+        const carried = pending?.userId === userId ? pending : null;
 
-      const categorized = this.categorizePlaidTransaction(transaction, accountId, rules);
-      const fields = plaidFields(transaction, accountId);
-      const displayName = displayNameFor(transaction, categorized);
+        const categorized = this.categorizePlaidTransaction(transaction, accountId, rules);
+        const fields = plaidFields(transaction, accountId);
+        const displayName = displayNameFor(transaction, categorized);
 
-      // A USER/RULE category survives the pending -> posted hand-off.
-      const keepCategory =
-        carried && (carried.categorySource === 'USER' || carried.categorySource === 'RULE')
-          ? carried
-          : null;
+        // A USER/RULE category survives the pending -> posted hand-off.
+        const keepCategory =
+          carried && (carried.categorySource === 'USER' || carried.categorySource === 'RULE')
+            ? carried
+            : null;
 
-      if (!existing) {
-        const created = await prisma.transaction.create({
-          data: {
+        if (!existing) {
+          creates.push({
             plaidTransactionId: transaction.transaction_id,
             userId,
             ...fields,
@@ -475,55 +477,53 @@ export class TransactionSyncService {
             merchantDisplay: displayName,
             notes: carried?.notes ?? null,
             reviewed: carried?.reviewed ?? isOlderThanReviewWindow(fields.date),
-          },
-        });
-
-        // A big new charge is worth a buzz. Pending rows wait for their posted version,
-        // and transfers or hidden rows are not spending the household made.
-        if (
-          largeChargeThreshold !== null &&
-          !fields.pending &&
-          !categorized.isTransfer &&
-          !categorized.hidden &&
-          fields.amount > largeChargeThreshold
-        ) {
-          const name = displayName ?? fields.merchantName ?? fields.name;
-          await NotifyService.notify(userId, {
-            kind: 'large-charge',
-            key: created.id,
-            title: `${notificationMoneyWhole(fields.amount)} at ${name}`,
-            message: `${notificationMoney(fields.amount)} at ${name} on ${formatDay(fields.date)}. Open Mazzy Money to review it.`,
-            tags: ['moneybag'],
-            priority: 4,
-            click: '/transactions',
           });
+
+          // A big new charge is worth a buzz. Pending rows wait for their posted version,
+          // and transfers or hidden rows are not spending the household made.
+          if (
+            largeChargeThreshold !== null &&
+            !fields.pending &&
+            !categorized.isTransfer &&
+            !categorized.hidden &&
+            fields.amount > largeChargeThreshold
+          ) {
+            largeCharges.set(transaction.transaction_id, {
+              amount: fields.amount,
+              date: fields.date,
+              name: displayName ?? fields.merchantName ?? fields.name,
+            });
+          }
+        } else {
+          writes.push(prisma.transaction.update({
+            where: { id: existing.id },
+            data: {
+              ...fields,
+              // Replaying a batch must not undo a manual edit made in the meantime.
+              ...(existing.categorySource === 'PLAID'
+                ? {
+                    primaryCategory: categorized.category,
+                    isTransfer: categorized.isTransfer,
+                    hidden: categorized.hidden,
+                    merchantDisplay: nextDisplayName(existing, displayName),
+                  }
+                : {}),
+              ...(carried ? { notes: carried.notes, reviewed: carried.reviewed } : {}),
+            },
+          }));
         }
-      } else {
-        await prisma.transaction.update({
-          where: { id: existing.id },
-          data: {
-            ...fields,
-            // Replaying a batch must not undo a manual edit made in the meantime.
-            ...(existing.categorySource === 'PLAID'
-              ? {
-                  primaryCategory: categorized.category,
-                  isTransfer: categorized.isTransfer,
-                  hidden: categorized.hidden,
-                  merchantDisplay: nextDisplayName(existing, displayName),
-                }
-              : {}),
-            ...(carried ? { notes: carried.notes, reviewed: carried.reviewed } : {}),
-          },
-        });
+
+        if (carried) replacedPendingIds.push(carried.id);
+        applied++;
       }
 
-      // The posted row now holds its edits, so the pending placeholder can go. Doing this
-      // after the write means a failure in between can never drop the user's notes.
-      if (carried) {
-        await prisma.transaction.delete({ where: { id: carried.rowId } });
+      if (creates.length > 0) writes.push(prisma.transaction.createMany({ data: creates }));
+      if (replacedPendingIds.length > 0) {
+        writes.push(prisma.transaction.deleteMany({ where: { id: { in: replacedPendingIds } } }));
       }
+      if (writes.length > 0) await prisma.$transaction(writes);
 
-      applied++;
+      if (largeCharges.size > 0) await this.announceLargeCharges(userId, largeCharges);
     }
 
     return applied;
@@ -537,64 +537,114 @@ export class TransactionSyncService {
   ): Promise<number> {
     let applied = 0;
 
-    for (const transaction of modified) {
-      const accountId = accountIdByPlaidId.get(transaction.account_id);
-      if (!accountId) {
-        console.warn(
-          `Skipping modified transaction ${transaction.transaction_id}: unknown account ${transaction.account_id}`
-        );
-        continue;
-      }
+    for (const batch of batches(modified)) {
+      const known = await this.loadKnownRows(batch);
+      const creates: Prisma.TransactionCreateManyInput[] = [];
+      const writes: Prisma.PrismaPromise<unknown>[] = [];
 
-      const existing = await prisma.transaction.findUnique({
-        where: { plaidTransactionId: transaction.transaction_id },
-      });
+      for (const transaction of batch) {
+        const accountId = accountIdByPlaidId.get(transaction.account_id);
+        if (!accountId) {
+          console.warn(
+            `Skipping modified transaction ${transaction.transaction_id}: unknown account ${transaction.account_id}`
+          );
+          continue;
+        }
 
-      if (existing && existing.userId !== userId) {
-        console.warn(
-          `Skipping modified transaction ${transaction.transaction_id}: it belongs to another user`
-        );
-        continue;
-      }
+        const existing = known.get(transaction.transaction_id);
+        if (existing && existing.userId !== userId) {
+          console.warn(
+            `Skipping modified transaction ${transaction.transaction_id}: it belongs to another user`
+          );
+          continue;
+        }
 
-      const fields = plaidFields(transaction, accountId);
+        const fields = plaidFields(transaction, accountId);
 
-      if (!existing) {
-        // We joined the sync cursor mid-stream: keep the row rather than drop it.
-        const categorized = this.categorizePlaidTransaction(transaction, accountId, rules);
-        await prisma.transaction.create({
-          data: {
-            plaidTransactionId: transaction.transaction_id,
-            userId,
-            ...fields,
-            primaryCategory: categorized.category,
-            categorySource: categorized.source,
-            isTransfer: categorized.isTransfer,
-            hidden: categorized.hidden,
-            merchantDisplay: displayNameFor(transaction, categorized),
-          },
-        });
-      } else if (existing.categorySource === 'PLAID') {
-        const categorized = this.categorizePlaidTransaction(transaction, accountId, rules);
-        await prisma.transaction.update({
-          where: { id: existing.id },
-          data: {
+        if (existing && existing.categorySource !== 'PLAID') {
+          // USER / RULE owns the category, notes and reviewed flag: only Plaid's own fields move.
+          writes.push(prisma.transaction.update({ where: { id: existing.id }, data: fields }));
+        } else {
+          const categorized = this.categorizePlaidTransaction(transaction, accountId, rules);
+          const displayName = displayNameFor(transaction, categorized);
+          const data = {
             ...fields,
             primaryCategory: categorized.category,
             isTransfer: categorized.isTransfer,
             hidden: categorized.hidden,
-            merchantDisplay: nextDisplayName(existing, displayNameFor(transaction, categorized)),
-          },
-        });
-      } else {
-        // USER / RULE owns the category, notes and reviewed flag: only Plaid's own fields move.
-        await prisma.transaction.update({ where: { id: existing.id }, data: fields });
+          };
+
+          if (existing) {
+            writes.push(prisma.transaction.update({
+              where: { id: existing.id },
+              data: { ...data, merchantDisplay: nextDisplayName(existing, displayName) },
+            }));
+          } else {
+            // We joined the sync cursor mid-stream: keep the row rather than drop it.
+            creates.push({
+              ...data,
+              plaidTransactionId: transaction.transaction_id,
+              userId,
+              categorySource: categorized.source,
+              merchantDisplay: displayName,
+            });
+          }
+        }
+
+        applied++;
       }
 
-      applied++;
+      if (creates.length > 0) writes.push(prisma.transaction.createMany({ data: creates }));
+      if (writes.length > 0) await prisma.$transaction(writes);
     }
 
     return applied;
+  }
+
+  /** The stored rows a batch refers to, by Plaid id: the transactions and the pending rows they replace. */
+  private static async loadKnownRows(batch: PlaidTransactionLike[]) {
+    const plaidIds = batch.flatMap((transaction) =>
+      transaction.pending_transaction_id
+        ? [transaction.transaction_id, transaction.pending_transaction_id]
+        : [transaction.transaction_id]
+    );
+    const rows = await prisma.transaction.findMany({
+      where: { plaidTransactionId: { in: plaidIds } },
+      select: {
+        id: true,
+        plaidTransactionId: true,
+        userId: true,
+        notes: true,
+        reviewed: true,
+        primaryCategory: true,
+        categorySource: true,
+        merchantDisplay: true,
+      },
+    });
+    return new Map(rows.map((row) => [row.plaidTransactionId!, row]));
+  }
+
+  private static async announceLargeCharges(
+    userId: string,
+    charges: Map<string, { amount: number; date: Date; name: string }>
+  ): Promise<void> {
+    const rows = await prisma.transaction.findMany({
+      where: { userId, plaidTransactionId: { in: [...charges.keys()] } },
+      select: { id: true, plaidTransactionId: true },
+    });
+    const rowIds = new Map(rows.map((row) => [row.plaidTransactionId, row.id]));
+
+    for (const [plaidId, { amount, date, name }] of charges) {
+      await NotifyService.notify(userId, {
+        kind: 'large-charge',
+        key: rowIds.get(plaidId)!,
+        title: `${notificationMoneyWhole(amount)} at ${name}`,
+        message: `${notificationMoney(amount)} at ${name} on ${formatDay(date)}. Open Mazzy Money to review it.`,
+        tags: ['moneybag'],
+        priority: 4,
+        click: '/transactions',
+      });
+    }
   }
 
   private static async applyRemoved(
@@ -611,38 +661,6 @@ export class TransactionSyncService {
     });
 
     return result.count;
-  }
-
-  /**
-   * The pending row whose posted counterpart is arriving. It is deleted only after the posted
-   * row is written, so an error in between leaves the user's edits safely in place.
-   */
-  private static async findPendingRow(
-    userId: string,
-    pendingTransactionId: string
-  ): Promise<(PendingCarryOver & { rowId: string }) | null> {
-    const pending = await prisma.transaction.findFirst({
-      where: { userId, plaidTransactionId: pendingTransactionId },
-      select: {
-        id: true,
-        notes: true,
-        reviewed: true,
-        primaryCategory: true,
-        categorySource: true,
-      },
-    });
-
-    if (!pending) {
-      return null;
-    }
-
-    return {
-      rowId: pending.id,
-      notes: pending.notes,
-      reviewed: pending.reviewed,
-      primaryCategory: pending.primaryCategory,
-      categorySource: pending.categorySource,
-    };
   }
 
   /** The household's today as a UTC-midnight date: snapshots are one row per account per day. */
@@ -727,6 +745,28 @@ function nextDisplayName(
   proposed: string | null
 ): string | null {
   return existing.merchantDisplay ?? proposed;
+}
+
+/**
+ * Splits updates into write batches, in order. A transaction that touches a row already in the
+ * current batch (a repeat, or the posted version of a pending row beside it) starts a new one,
+ * because it has to see the result of the first.
+ */
+export function* batches(items: PlaidTransactionLike[]): Generator<PlaidTransactionLike[]> {
+  let batch: PlaidTransactionLike[] = [];
+  let touched = new Set<string>();
+
+  for (const item of items) {
+    const ids = [item.transaction_id, item.pending_transaction_id].filter((id): id is string => Boolean(id));
+    if (batch.length >= WRITE_BATCH_SIZE || ids.some((id) => touched.has(id))) {
+      yield batch;
+      batch = [];
+      touched = new Set();
+    }
+    batch.push(item);
+    ids.forEach((id) => touched.add(id));
+  }
+  if (batch.length > 0) yield batch;
 }
 
 /** Fields that always come straight from Plaid, whatever the category source is. */

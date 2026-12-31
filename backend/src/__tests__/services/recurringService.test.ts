@@ -32,7 +32,7 @@ import {
   monthlyEquivalent,
   RecurringService,
 } from '../../services/recurringService';
-import { app } from '../../index';
+import { app } from '../testApp';
 import { prisma } from '../../lib/prisma';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -787,8 +787,9 @@ describe('PATCH /api/recurring/:id', () => {
 
 describe('POST /api/recurring/refresh', () => {
   it('detects the series from stored transactions and returns the page payload', async () => {
-    // Exact 30-day gaps ending today, so the next date is exactly 30 days out: inside the window.
-    for (const days of [60, 30, 0]) {
+    // Ends a few days ago: a monthly bill keeps its day, and Dec 31 -> Jan 31 is 31 days, so a
+    // charge dated today would fall outside the 30-day window in every 31-day month.
+    for (const days of [65, 35, 5]) {
       await createTransaction(USER_ID, {
         name: 'Netflix.com 1234',
         amount: 15.49,
@@ -810,7 +811,7 @@ describe('POST /api/recurring/refresh', () => {
       status: 'ACTIVE',
     });
     expect(response.body.monthlyTotal).toBe(1572);
-    // The next charge is 30 days after the last one, so it lands inside the 30-day window.
+    // The next charge is a month after the last one, so it lands inside the 30-day window.
     expect(response.body.upcoming).toHaveLength(1);
     expect(anyPlaidCall).not.toHaveBeenCalled();
   });

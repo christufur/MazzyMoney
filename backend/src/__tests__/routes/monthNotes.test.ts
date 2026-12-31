@@ -24,7 +24,7 @@ mock.module('../../lib/plaid', () => ({
   plaidErrorCode: (err: any) => err?.response?.data?.error_code,
 }));
 
-import { app } from '../../index';
+import { app } from '../testApp';
 import { prisma } from '../../lib/prisma';
 
 const stamp = Date.now();

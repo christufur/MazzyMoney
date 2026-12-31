@@ -1,24 +1,25 @@
-import { Router, Request, Response } from 'express';
+import { createRouter } from '../http/types';
 import { authenticateToken } from '../middleware/auth';
+import { responseCache } from '../http/cache';
 import { AnalyticsService } from '../services/analyticsService';
 
-const router = Router();
-router.use(authenticateToken);
+const router = createRouter();
+router.use('*', authenticateToken, responseCache);
 
 /**
  * GET /api/analytics/trends
  * Get spending trends over time
  */
-router.get('/trends', async (req: Request, res: Response) => {
+router.get('/trends', async (c) => {
   try {
-    const userId = req.user!.id;
-    const months = parseInt(req.query.months as string) || 12;
+    const userId = c.var.user.id;
+    const months = parseInt(c.req.query('months') as string) || 12;
     
     const trends = await AnalyticsService.getSpendingTrends(userId, months);
-    res.json({ trends });
+    return c.json({ trends });
   } catch (error: any) {
     console.error('Error fetching trends:', error);
-    res.status(500).json({ error: 'Failed to fetch trends' });
+    return c.json({ error: 'Failed to fetch trends' }, 500);
   }
 });
 
@@ -26,14 +27,14 @@ router.get('/trends', async (req: Request, res: Response) => {
  * GET /api/analytics/insights
  * Get spending insights and anomalies
  */
-router.get('/insights', async (req: Request, res: Response) => {
+router.get('/insights', async (c) => {
   try {
-    const userId = req.user!.id;
+    const userId = c.var.user.id;
     const insights = await AnalyticsService.getSpendingInsights(userId);
-    res.json({ insights });
+    return c.json({ insights });
   } catch (error: any) {
     console.error('Error fetching insights:', error);
-    res.status(500).json({ error: 'Failed to fetch insights' });
+    return c.json({ error: 'Failed to fetch insights' }, 500);
   }
 });
 
@@ -41,16 +42,16 @@ router.get('/insights', async (req: Request, res: Response) => {
  * GET /api/analytics/merchants
  * Get top merchants analysis
  */
-router.get('/merchants', async (req: Request, res: Response) => {
+router.get('/merchants', async (c) => {
   try {
-    const userId = req.user!.id;
-    const limit = parseInt(req.query.limit as string) || 10;
+    const userId = c.var.user.id;
+    const limit = parseInt(c.req.query('limit') as string) || 10;
     
     const merchants = await AnalyticsService.getTopMerchants(userId, limit);
-    res.json({ merchants });
+    return c.json({ merchants });
   } catch (error: any) {
     console.error('Error fetching merchants:', error);
-    res.status(500).json({ error: 'Failed to fetch merchants' });
+    return c.json({ error: 'Failed to fetch merchants' }, 500);
   }
 });
 
@@ -58,14 +59,14 @@ router.get('/merchants', async (req: Request, res: Response) => {
  * GET /api/analytics/day-of-week
  * Get spending patterns by day of week
  */
-router.get('/day-of-week', async (req: Request, res: Response) => {
+router.get('/day-of-week', async (c) => {
   try {
-    const userId = req.user!.id;
+    const userId = c.var.user.id;
     const patterns = await AnalyticsService.getSpendingByDayOfWeek(userId);
-    res.json({ patterns });
+    return c.json({ patterns });
   } catch (error: any) {
     console.error('Error fetching day patterns:', error);
-    res.status(500).json({ error: 'Failed to fetch day patterns' });
+    return c.json({ error: 'Failed to fetch day patterns' }, 500);
   }
 });
 
@@ -73,16 +74,16 @@ router.get('/day-of-week', async (req: Request, res: Response) => {
  * GET /api/analytics/monthly-summary
  * Get monthly spending summary for a year
  */
-router.get('/monthly-summary', async (req: Request, res: Response) => {
+router.get('/monthly-summary', async (c) => {
   try {
-    const userId = req.user!.id;
-    const year = parseInt(req.query.year as string) || new Date().getFullYear();
+    const userId = c.var.user.id;
+    const year = parseInt(c.req.query('year') as string) || new Date().getFullYear();
     
     const summary = await AnalyticsService.getMonthlySummary(userId, year);
-    res.json({ summary });
+    return c.json({ summary });
   } catch (error: any) {
     console.error('Error fetching monthly summary:', error);
-    res.status(500).json({ error: 'Failed to fetch monthly summary' });
+    return c.json({ error: 'Failed to fetch monthly summary' }, 500);
   }
 });
 
@@ -90,14 +91,14 @@ router.get('/monthly-summary', async (req: Request, res: Response) => {
  * GET /api/analytics/forecast
  * Get spending forecast
  */
-router.get('/forecast', async (req: Request, res: Response) => {
+router.get('/forecast', async (c) => {
   try {
-    const userId = req.user!.id;
+    const userId = c.var.user.id;
     const forecast = await AnalyticsService.getSpendingForecast(userId);
-    res.json(forecast);
+    return c.json(forecast);
   } catch (error: any) {
     console.error('Error fetching forecast:', error);
-    res.status(500).json({ error: 'Failed to fetch forecast' });
+    return c.json({ error: 'Failed to fetch forecast' }, 500);
   }
 });
 

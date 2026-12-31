@@ -1,13 +1,14 @@
 // Monthly close (plan E7): one row per user and month with the owner's note, the savings
 // target for that month, and when the month was closed. A month with no row reads as open.
 
-import { Router, Request, Response } from 'express';
+import { createRouter } from '../http/types';
 import { prisma } from '../lib/prisma';
 import { authenticateToken } from '../middleware/auth';
+import { responseCache } from '../http/cache';
 import { isMonthKey } from '../services/budgetSyncService';
 
-const router = Router();
-router.use(authenticateToken);
+const router = createRouter();
+router.use('*', authenticateToken, responseCache);
 
 const NOTE_MAX = 2000;
 
@@ -18,44 +19,44 @@ const view = (month: string, row: { note: string | null; savingsTarget: number |
   closedAt: row?.closedAt ?? null,
 });
 
-router.get('/:month', async (req: Request, res: Response) => {
-  const { month } = req.params;
-  if (!isMonthKey(month)) return res.status(400).json({ error: 'Month must be YYYY-MM' });
+router.get('/:month', async (c) => {
+  const { month } = c.req.param();
+  if (!isMonthKey(month)) return c.json({ error: 'Month must be YYYY-MM' }, 400);
 
   const row = await prisma.monthNote.findUnique({
-    where: { userId_month: { userId: req.user!.id, month } },
+    where: { userId_month: { userId: c.var.user.id, month } },
   });
-  res.json(view(month, row));
+  return c.json(view(month, row));
 });
 
 /** Body: `note` (text or null), `savingsTarget` (number ≥ 0 or null), `closed` (boolean). Absent fields stay as they are. */
-router.put('/:month', async (req: Request, res: Response) => {
-  const { month } = req.params;
-  if (!isMonthKey(month)) return res.status(400).json({ error: 'Month must be YYYY-MM' });
+router.put('/:month', async (c) => {
+  const { month } = c.req.param();
+  if (!isMonthKey(month)) return c.json({ error: 'Month must be YYYY-MM' }, 400);
 
-  const { note, savingsTarget, closed } = req.body ?? {};
+  const { note, savingsTarget, closed } = c.var.body ?? {};
   const data: { note?: string | null; savingsTarget?: number | null; closedAt?: Date | null } = {};
 
   if (note !== undefined) {
-    if (note !== null && typeof note !== 'string') return res.status(400).json({ error: 'Note must be text or null' });
+    if (note !== null && typeof note !== 'string') return c.json({ error: 'Note must be text or null' }, 400);
     const text = note?.trim() ?? '';
-    if (text.length > NOTE_MAX) return res.status(400).json({ error: `Note must be ${NOTE_MAX} characters or fewer` });
+    if (text.length > NOTE_MAX) return c.json({ error: `Note must be ${NOTE_MAX} characters or fewer` }, 400);
     data.note = text || null;
   }
 
   if (savingsTarget !== undefined) {
     if (savingsTarget !== null && (typeof savingsTarget !== 'number' || !Number.isFinite(savingsTarget) || savingsTarget < 0)) {
-      return res.status(400).json({ error: 'Savings target must be 0 or more, or null' });
+      return c.json({ error: 'Savings target must be 0 or more, or null' }, 400);
     }
     data.savingsTarget = savingsTarget === null ? null : Math.round(savingsTarget * 100) / 100;
   }
 
   if (closed !== undefined) {
-    if (typeof closed !== 'boolean') return res.status(400).json({ error: 'Closed must be true or false' });
+    if (typeof closed !== 'boolean') return c.json({ error: 'Closed must be true or false' }, 400);
     data.closedAt = closed ? new Date() : null;
   }
 
-  const userId = req.user!.id;
+  const userId = c.var.user.id;
   const existing = await prisma.monthNote.findUnique({ where: { userId_month: { userId, month } } });
   // Closing an already closed month keeps the first close date.
   if (data.closedAt && existing?.closedAt) delete data.closedAt;
@@ -65,7 +66,7 @@ router.put('/:month', async (req: Request, res: Response) => {
     create: { userId, month, ...data },
     update: data,
   });
-  res.json(view(month, row));
+  return c.json(view(month, row));
 });
 
 export default router;
