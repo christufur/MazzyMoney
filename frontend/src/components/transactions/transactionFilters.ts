@@ -3,7 +3,7 @@ import { shortDay } from './transaction';
 
 export type Tab = 'all' | 'review';
 export type DateRange = '30' | '90' | '365' | 'all';
-export type TypeFilter = 'all' | 'income' | 'expense';
+type TypeFilter = 'all' | 'income' | 'expense';
 
 export interface TransactionFiltersState {
   tab: Tab;
@@ -23,7 +23,7 @@ const VALID_TYPES = new Set<TypeFilter>(['income', 'expense']);
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Validates a YYYY-MM-DD string against the real calendar so bad dates like 2026-02-30 are ignored. */
-export const parseIsoDate = (value: string | null): string | null => {
+const parseIsoDate = (value: string | null): string | null => {
   if (!value || !ISO_DATE_RE.test(value)) return null;
   const [y, m, d] = value.split('-').map(Number);
   const date = new Date(Date.UTC(y, m - 1, d));
@@ -39,11 +39,8 @@ export const parseTransactionFilters = (params: URLSearchParams): TransactionFil
   const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
 
   const search = params.get('search')?.trim() ?? '';
-  const rawCategory = params.get('category')?.trim() ?? '';
-  const category = rawCategory && rawCategory !== 'all' ? rawCategory : 'all';
-
-  const rawAccount = params.get('account')?.trim() ?? '';
-  const accountId = rawAccount && rawAccount !== 'all' ? rawAccount : 'all';
+  const category = params.get('category')?.trim() || 'all';
+  const accountId = params.get('account')?.trim() || 'all';
 
   const rawType = params.get('type') as TypeFilter | null;
   const type: TypeFilter = rawType && VALID_TYPES.has(rawType) ? rawType : 'all';
@@ -62,7 +59,7 @@ export const parseTransactionFilters = (params: URLSearchParams): TransactionFil
 };
 
 /** "Today minus N days" as a plain date, in UTC so the browser's zone cannot shift it. */
-export const dateFromForRange = (range: DateRange): string | undefined => {
+const dateFromForRange = (range: DateRange): string | undefined => {
   if (range === 'all') return undefined;
   const cutoff = new Date();
   cutoff.setUTCDate(cutoff.getUTCDate() - Number(range));
@@ -82,13 +79,9 @@ export const toApiParams = (
   if (filters.accountId !== 'all') next.accountId = filters.accountId;
   if (filters.type !== 'all') next.type = filters.type;
 
-  if (filters.from || filters.to) {
-    if (filters.from) next.dateFrom = filters.from;
-    if (filters.to) next.dateTo = filters.to;
-  } else {
-    const dateFrom = dateFromForRange(filters.dateRange);
-    if (dateFrom) next.dateFrom = dateFrom;
-  }
+  const dateFrom = filters.from || filters.to ? filters.from : dateFromForRange(filters.dateRange);
+  if (dateFrom) next.dateFrom = dateFrom;
+  if (filters.to) next.dateTo = filters.to;
 
   return next;
 };

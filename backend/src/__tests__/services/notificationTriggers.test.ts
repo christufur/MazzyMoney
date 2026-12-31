@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, mock, type Mock } from 'bun:test';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, mock } from 'bun:test';
 
 process.env.NODE_ENV = 'test';
 
@@ -28,7 +28,7 @@ mock.module('../../lib/plaid', () => ({
 import { prisma } from '../../lib/prisma';
 import { TransactionSyncService } from '../../services/transactionSyncService';
 import { RecurringService } from '../../services/recurringService';
-import { householdDay } from '../../services/notifyService';
+import { NotifyService, householdDay } from '../../services/notifyService';
 import { BudgetAlertService } from '../../services/budgetAlertService';
 import { BudgetSyncService, monthKey } from '../../services/budgetSyncService';
 
@@ -263,7 +263,6 @@ describe('Pushes from the transaction sync', () => {
   });
 
   it('writes the balance snapshot under the household day', async () => {
-    const { householdDay } = await import('../../services/notifyService');
     const before = householdDay();
 
     await TransactionSyncService.syncItem(ITEM_ID);
@@ -553,7 +552,6 @@ describe('Weekly recap', () => {
   });
 
   it('summarises the week and sends once for the ISO week', async () => {
-    const { NotifyService, householdDay } = await import('../../services/notifyService');
     const account = await prisma.account.create({
       data: { userId: USER_ID, name: 'Weekly Checking', type: 'depository', subtype: 'checking' },
     });
@@ -602,7 +600,6 @@ describe('Weekly recap', () => {
   });
 
   it('names the budgets that are over', async () => {
-    const { NotifyService, householdDay } = await import('../../services/notifyService');
     const today = householdDay();
     const account = await prisma.account.create({
       data: { userId: USER_ID, name: 'Recap Checking', type: 'depository', subtype: 'checking' },
@@ -637,7 +634,6 @@ describe('Weekly recap', () => {
   });
 
   it('skips a user who turned the recap off', async () => {
-    const { NotifyService } = await import('../../services/notifyService');
     await prisma.user.update({ where: { id: USER_ID }, data: { notifyWeekly: false } });
 
     await NotifyService.sendWeeklyRecaps();

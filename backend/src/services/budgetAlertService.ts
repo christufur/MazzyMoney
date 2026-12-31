@@ -16,8 +16,6 @@ export interface BudgetSpendingSnapshot {
   month?: string;
   /** Monthly amount plus rollover. Defaults to `budget.amount` when missing. */
   available?: number;
-  budgeted?: number;
-  rolloverIn?: number;
 }
 
 interface AlertContext {
@@ -32,11 +30,6 @@ const DEFAULT_ALERTS: Array<{ alertType: AlertType; thresholdPercent: number }> 
   { alertType: 'BUDGET_APPROACHING', thresholdPercent: 80 },
   { alertType: 'BUDGET_EXCEEDED', thresholdPercent: 100 }
 ];
-
-const currencyFormatter = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD'
-});
 
 /** `YYYY-MM` for a date, read in UTC. */
 const monthKey = (date: Date) =>
@@ -113,13 +106,15 @@ export class BudgetAlertService {
     const userEmail = opts.userEmail ?? await this.getUserEmail(budget.userId);
 
     for (const alert of alerts) {
-      if (!this.shouldTriggerAlert({
+      const context: AlertContext = {
         budget,
         snapshot,
         alertType: alert.alertType,
         thresholdPercent: alert.thresholdPercent,
         available
-      })) {
+      };
+
+      if (!this.shouldTriggerAlert(context)) {
         continue;
       }
 
@@ -151,20 +146,8 @@ export class BudgetAlertService {
         const sent = await EmailService.sendBudgetAlertEmail({
           to: userEmail,
           subject: this.buildEmailSubject(alert.alertType, budget.name),
-          text: this.buildEmailBody({
-            budget,
-            snapshot,
-            alertType: alert.alertType,
-            thresholdPercent: alert.thresholdPercent,
-            available
-          }),
-          html: this.buildEmailHtml({
-            budget,
-            snapshot,
-            alertType: alert.alertType,
-            thresholdPercent: alert.thresholdPercent,
-            available
-          })
+          text: this.buildEmailBody(context),
+          html: this.buildEmailHtml(context)
         });
 
         if (sent) {
@@ -288,7 +271,7 @@ export class BudgetAlertService {
       `Budget: ${budget.name} (${budget.category})`,
       `Threshold: ${thresholdPercent.toFixed(1)}%`,
       `Current usage: ${snapshot.percentUsed.toFixed(1)}%`,
-      `Spent: ${currencyFormatter.format(snapshot.spent)} of ${currencyFormatter.format(available)}`,
+      `Spent: ${notificationMoney(snapshot.spent)} of ${notificationMoney(available)}`,
       '',
       'Log in to your Money dashboard to review recent transactions and adjust your spending plan if needed.'
     ].join('\n');
@@ -301,8 +284,8 @@ export class BudgetAlertService {
       <p>Your ${budget.category} budget has reached <strong>${snapshot.percentUsed.toFixed(1)}%</strong> of the allocated amount.</p>
       <ul>
         <li><strong>Threshold:</strong> ${thresholdPercent.toFixed(1)}%</li>
-        <li><strong>Spent:</strong> ${currencyFormatter.format(snapshot.spent)} of ${currencyFormatter.format(available)}</li>
-        <li><strong>Remaining:</strong> ${currencyFormatter.format(snapshot.remaining)}</li>
+        <li><strong>Spent:</strong> ${notificationMoney(snapshot.spent)} of ${notificationMoney(available)}</li>
+        <li><strong>Remaining:</strong> ${notificationMoney(snapshot.remaining)}</li>
       </ul>
       <p>Visit your Money dashboard to review recent transactions and adjust your plan.</p>
     `;

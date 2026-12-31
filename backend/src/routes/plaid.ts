@@ -5,7 +5,7 @@ import { authenticateToken } from '../middleware/auth';
 import { responseCache } from '../http/cache';
 import { plaidClient, ITEM_LIMIT, plaidErrorCode } from '../lib/plaid';
 import { RecurringService } from '../services/recurringService';
-import { TransactionSyncService } from '../services/transactionSyncService';
+import { TransactionSyncService, storePlaidAccount } from '../services/transactionSyncService';
 
 const router = createRouter();
 
@@ -130,44 +130,7 @@ router.post('/exchange', async (c) => {
     const accountsResponse = await plaidClient.accountsGet({ access_token: accessToken });
 
     for (const plaidAccount of accountsResponse.data.accounts) {
-      const accountData = {
-        plaidItemId: item.id,
-        name: plaidAccount.name,
-        officialName: plaidAccount.official_name ?? null,
-        type: plaidAccount.type,
-        subtype: plaidAccount.subtype ?? 'unknown',
-        mask: plaidAccount.mask ?? null,
-        currentBalance: plaidAccount.balances.current ?? 0,
-        availableBalance: plaidAccount.balances.available ?? null,
-        creditLimit: plaidAccount.balances.limit ?? null,
-        isLiability: plaidAccount.type === 'credit' || plaidAccount.type === 'loan',
-        isActive: true,
-      };
-
-      const existingAccount = await prisma.account.findUnique({
-        where: { plaidAccountId: plaidAccount.account_id },
-      });
-
-      // plaidAccountId is unique across the table; never touch a row owned by another user.
-      if (existingAccount && existingAccount.userId !== userId) {
-        continue;
-      }
-
-      if (existingAccount) {
-        await prisma.account.update({
-          where: { id: existingAccount.id },
-          data: accountData,
-        });
-        continue;
-      }
-
-      await prisma.account.create({
-        data: {
-          plaidAccountId: plaidAccount.account_id,
-          userId,
-          ...accountData,
-        },
-      });
+      await storePlaidAccount(userId, item.id, plaidAccount);
     }
 
     // First transaction sync, off the request: Link should not wait for a full history pull.

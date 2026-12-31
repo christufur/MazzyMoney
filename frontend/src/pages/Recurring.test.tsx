@@ -67,18 +67,7 @@ const payload = (overrides: Partial<RecurringResponse> = {}): RecurringResponse 
     }),
   ],
   monthlyTotal: 12442,
-  upcoming: [
-    series({
-      id: 'series-gym',
-      merchantKey: 'gym',
-      displayName: 'Planet Fitness',
-      averageAmount: 25,
-      intervalDays: 7,
-      nextDate: daysFromNow(3).toISOString(),
-      monthlyEquivalent: 108.7,
-    }),
-    series(),
-  ],
+  upcoming: [],
   ...overrides,
 });
 

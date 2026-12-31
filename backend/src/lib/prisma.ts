@@ -1,8 +1,6 @@
 import { PrismaClient } from '../../prisma/generated/prisma';
 import { dataChanged } from './version';
 
-declare const globalThis: { prismaGlobal: PrismaClient } & typeof global;
-
 /** Operations that cannot change a row. Anything else, including a new Prisma method, counts as a write. */
 const READS = new Set([
   'findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', 'findMany',
@@ -43,5 +41,4 @@ function createClient(): PrismaClient {
   });
 }
 
-// Reuse the client across `bun --watch` reloads.
-export const prisma = globalThis.prismaGlobal || createClient();
+export const prisma = createClient();

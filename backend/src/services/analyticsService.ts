@@ -25,43 +25,10 @@ export function monthsAgo(months: number, now: Date = new Date()): Date {
 const COUNTED_SQL = '"isTransfer" = false AND hidden = false';
 const CATEGORY_SQL = `coalesce(nullif("primaryCategory", ''), 'Other')`;
 
-/** Money out per month and category, added up by Postgres. Oldest month first. */
-const monthlySpending = (userId: string, from: Date): Promise<Array<{ month: string; category: string; amount: number }>> =>
-  sql.unsafe(
-    `SELECT to_char(month, 'YYYY-MM') AS month, category, amount FROM (
-       SELECT date_trunc('month', date) AS month, ${CATEGORY_SQL} AS category, sum(amount)::float8 AS amount
-       FROM transactions
-       WHERE "userId" = $1 AND ${COUNTED_SQL} AND amount > 0 AND date >= $2::timestamp
-       GROUP BY 1, 2) m
-     ORDER BY 1, 2`,
-    [userId, ts(from)]
-  );
-
 /** Round a money amount to cents at the point it is returned, never on stored values. */
 export const cents = (n: number) => Math.round(n * 100) / 100;
 
 export class AnalyticsService {
-  /**
-   * Get spending trends over time
-   */
-  static async getSpendingTrends(userId: string, months: number = 12) {
-    const startDate = monthsAgo(months);
-
-    const monthlyData = new Map<string, Record<string, number>>();
-    for (const row of await monthlySpending(userId, startDate)) {
-      const month = monthlyData.get(row.month) ?? {};
-      month[row.category] = row.amount;
-      monthlyData.set(row.month, month);
-    }
-
-    return Array.from(monthlyData.entries()).map(([month, data]) => ({
-      month,
-      ...Object.fromEntries(
-        Object.entries(data).map(([category, amount]) => [category, cents(amount)])
-      )
-    }));
-  }
-
   /** Money out for each day from `from` to `to`, both days included. Days without spending are absent. */
   static async getDailySpending(userId: string, from: Date, to: Date): Promise<Array<{ date: string; amount: number }>> {
     const rows: Array<{ date: string; amount: number }> = await sql.unsafe(
@@ -174,91 +141,6 @@ export class AnalyticsService {
       }))
       .sort((a, b) => b.totalSpent - a.totalSpent)
       .slice(0, limit);
-  }
-
-  /**
-   * Get spending patterns by day of week
-   */
-  static async getSpendingByDayOfWeek(userId: string) {
-    const rows: Array<{ dow: number; total: number; count: number }> = await sql.unsafe(
-      `SELECT extract(dow FROM date)::int AS dow, sum(total)::float8 AS total, sum(count)::int AS count
-       FROM (SELECT date, sum(amount) AS total, count(*) AS count FROM transactions
-             WHERE "userId" = $1 AND ${COUNTED_SQL} AND amount > 0 GROUP BY date) days
-       GROUP BY 1`,
-      [userId]
-    );
-    const byDay = new Map(rows.map((row) => [row.dow, row]));
-
-    // Postgres counts Sunday as 0; the page lists Monday first.
-    return ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day, index) => {
-      const { total, count } = byDay.get((index + 1) % 7) ?? { total: 0, count: 0 };
-      return {
-        day,
-        totalSpent: cents(total),
-        transactionCount: count,
-        averageSpent: count > 0 ? cents(total / count) : 0,
-      };
-    });
-  }
-
-  /**
-   * Get monthly spending summary
-   */
-  static async getMonthlySummary(userId: string, year: number) {
-    const startDate = new Date(Date.UTC(year, 0, 1));
-    const endDate = new Date(Date.UTC(year + 1, 0, 1));
-
-    const rows: Array<{ month: number; category: string; income: number; expenses: number }> = await sql.unsafe(
-      `SELECT extract(month FROM date)::int AS month, ${CATEGORY_SQL} AS category,
-         coalesce(-sum(amount) FILTER (WHERE amount < 0), 0)::float8 AS income,
-         coalesce(sum(amount) FILTER (WHERE amount >= 0), 0)::float8 AS expenses
-       FROM transactions
-       WHERE "userId" = $1 AND ${COUNTED_SQL} AND date >= $2::timestamp AND date < $3::timestamp
-       GROUP BY 1, 2 ORDER BY 1, 2`,
-      [userId, ts(startDate), ts(endDate)]
-    );
-
-    return Array.from({ length: 12 }, (_, index) => {
-      const inMonth = rows.filter((row) => row.month === index + 1);
-      const income = cents(inMonth.reduce((sum, row) => sum + row.income, 0));
-      const expenses = cents(inMonth.reduce((sum, row) => sum + row.expenses, 0));
-      const top = inMonth.reduce((best, row) => (row.expenses > best.expenses ? row : best), { category: 'Other', expenses: 0 });
-      return {
-        month: index + 1,
-        income,
-        expenses,
-        categories: {},
-        netIncome: cents(income - expenses),
-        topCategory: top.category,
-      };
-    });
-  }
-
-  /**
-   * Get spending forecast based on historical data
-   */
-  static async getSpendingForecast(userId: string) {
-    const rows = await monthlySpending(userId, monthsAgo(6));
-    const months = new Set(rows.map((row) => row.month)).size;
-
-    // Average monthly spending by category
-    const categoryAverages = new Map<string, number>();
-    for (const row of rows) {
-      categoryAverages.set(row.category, (categoryAverages.get(row.category) ?? 0) + row.amount / months);
-    }
-
-    // Generate forecast for next month
-    const forecast = Array.from(categoryAverages.entries()).map(([category, average]) => ({
-      category,
-      predictedAmount: cents(average),
-      confidence: Math.min(months / 6, 1) // Confidence based on data availability
-    }));
-
-    return {
-      forecast: forecast.sort((a, b) => b.predictedAmount - a.predictedAmount),
-      totalPredicted: cents(forecast.reduce((sum, item) => sum + item.predictedAmount, 0)),
-      dataQuality: Math.min(months / 6, 1)
-    };
   }
 
   private static async getSpendingByCategoryInRange(userId: string, startDate: Date, endDate: Date) {

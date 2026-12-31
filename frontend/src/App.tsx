@@ -17,16 +17,18 @@ import { Toaster } from '@/components/ui/sonner';
 // Each page is its own chunk, so a first load pays for the shell and one page,
 // not the whole product. The Suspense fallback below covers those chunks; the
 // route guards keep their own fallback while the session is being read.
-const Overview = lazy(() => import('./pages/Overview'));
-const InsightsPage = lazy(() => import('./pages/Insights'));
-const TransactionsPage = lazy(() => import('./pages/Transactions'));
-const BudgetsPage = lazy(() => import('./pages/Budgets'));
-const RecurringPage = lazy(() => import('./pages/Recurring'));
-const RulesPage = lazy(() => import('./pages/Rules'));
-const ConnectionsPage = lazy(() => import('./pages/Connections'));
-const NetWorthPage = lazy(() => import('./pages/NetWorth'));
-const SettingsPage = lazy(() => import('./pages/Settings'));
-const CloseMonthPage = lazy(() => import('./pages/CloseMonth'));
+const PAGES = {
+  '/overview': lazy(() => import('./pages/Overview')),
+  '/transactions': lazy(() => import('./pages/Transactions')),
+  '/budgets': lazy(() => import('./pages/Budgets')),
+  '/recurring': lazy(() => import('./pages/Recurring')),
+  '/rules': lazy(() => import('./pages/Rules')),
+  '/insights': lazy(() => import('./pages/Insights')),
+  '/net-worth': lazy(() => import('./pages/NetWorth')),
+  '/connections': lazy(() => import('./pages/Connections')),
+  '/settings': lazy(() => import('./pages/Settings')),
+  '/close/:month': lazy(() => import('./pages/CloseMonth')),
+};
 
 const LoadingSpinner: React.FC = () => (
   <div className="flex h-dvh items-center justify-center bg-canvas" role="status">
@@ -95,96 +97,9 @@ const App: React.FC = () => {
                 }
               />
 
-              {/* Overview (main dashboard) */}
-              <Route
-                path="/overview"
-                element={
-                  <ProtectedRoute>
-                    <Overview />
-                  </ProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/transactions"
-                element={
-                  <ProtectedRoute>
-                    <TransactionsPage />
-                  </ProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/budgets"
-                element={
-                  <ProtectedRoute>
-                    <BudgetsPage />
-                  </ProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/recurring"
-                element={
-                  <ProtectedRoute>
-                    <RecurringPage />
-                  </ProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/rules"
-                element={
-                  <ProtectedRoute>
-                    <RulesPage />
-                  </ProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/insights"
-                element={
-                  <ProtectedRoute>
-                    <InsightsPage />
-                  </ProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/net-worth"
-                element={
-                  <ProtectedRoute>
-                    <NetWorthPage />
-                  </ProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/connections"
-                element={
-                  <ProtectedRoute>
-                    <ConnectionsPage />
-                  </ProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/settings"
-                element={
-                  <ProtectedRoute>
-                    <SettingsPage />
-                  </ProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/close/:month"
-                element={
-                  <ProtectedRoute>
-                    <CloseMonthPage />
-                  </ProtectedRoute>
-                }
-              />
+              {Object.entries(PAGES).map(([path, Page]) => (
+                <Route key={path} path={path} element={<ProtectedRoute><Page /></ProtectedRoute>} />
+              ))}
 
               {/* Legacy redirects */}
               <Route path="/dashboard" element={<Navigate to="/overview" replace />} />

@@ -66,8 +66,6 @@ describe('registerUser', () => {
     expect(res.user.email).toBe(email);
     expect(res.user.fullName).toBe('Test User');
     expect(res.user.createdAt).toBeInstanceOf(Date);
-    expect((res.user as any).passwordHash).toBeUndefined();
-    expect((res.user as any).plaidAccessToken).toBeUndefined();
     expect(Object.keys(res.user).sort()).toEqual(['createdAt', 'email', 'fullName', 'id']);
   });
 
@@ -117,8 +115,6 @@ describe('loginUser', () => {
     expect(Object.keys(res).sort()).toEqual(['token', 'user']);
     expect(res.user.email).toBe(email);
     expect(res.user.id).toBe(registered.user.id);
-    expect((res.user as any).passwordHash).toBeUndefined();
-    expect((res.user as any).plaidAccessToken).toBeUndefined();
     expect(Object.keys(res.user).sort()).toEqual(['createdAt', 'email', 'fullName', 'id']);
 
     const decoded = decodeToken(res.token);

@@ -27,6 +27,12 @@ interface BulkBarBaseProps {
   onBulkChange: (changes: TransactionBulkChanges, description: string) => void;
 }
 
+const BULK_ACTIONS: Array<{ label: string; changes: TransactionBulkChanges; description: string }> = [
+  { label: 'Hide', changes: { hidden: true }, description: 'hide these transactions' },
+  { label: 'Mark as transfer', changes: { isTransfer: true }, description: 'mark these transactions as transfers' },
+  { label: 'Not a transfer', changes: { isTransfer: false }, description: 'mark these transactions as not transfers' },
+];
+
 interface DesktopBulkBarProps extends BulkBarBaseProps {
   onClear: () => void;
 }
@@ -75,32 +81,17 @@ export const DesktopBulkBar: React.FC<DesktopBulkBarProps> = ({
         <Button variant="outline" size="sm" disabled={busy} onClick={onMarkReviewed}>
           Mark reviewed
         </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() => onBulkChange({ hidden: true }, 'hide these transactions')}
-        >
-          Hide
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() => onBulkChange({ isTransfer: true }, 'mark these transactions as transfers')}
-        >
-          Mark as transfer
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() =>
-            onBulkChange({ isTransfer: false }, 'mark these transactions as not transfers')
-          }
-        >
-          Not a transfer
-        </Button>
+        {BULK_ACTIONS.map(({ label, changes, description }) => (
+          <Button
+            key={label}
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => onBulkChange(changes, description)}
+          >
+            {label}
+          </Button>
+        ))}
         <Button variant="ghost" size="sm" disabled={busy} onClick={onClear}>
           Clear
         </Button>
@@ -164,25 +155,11 @@ export const PhoneBulkBar: React.FC<PhoneBulkBarProps> = ({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top">
-              <DropdownMenuItem
-                onSelect={() => onBulkChange({ hidden: true }, 'hide these transactions')}
-              >
-                Hide
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() =>
-                  onBulkChange({ isTransfer: true }, 'mark these transactions as transfers')
-                }
-              >
-                Mark as transfer
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() =>
-                  onBulkChange({ isTransfer: false }, 'mark these transactions as not transfers')
-                }
-              >
-                Not a transfer
-              </DropdownMenuItem>
+              {BULK_ACTIONS.map(({ label, changes, description }) => (
+                <DropdownMenuItem key={label} onSelect={() => onBulkChange(changes, description)}>
+                  {label}
+                </DropdownMenuItem>
+              ))}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

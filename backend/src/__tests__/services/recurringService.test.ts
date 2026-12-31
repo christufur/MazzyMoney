@@ -227,9 +227,6 @@ describe('monthlyEquivalent', () => {
 });
 
 describe('detectSeries price changes', () => {
-  const detectAtLastCharge = (rows: Parameters<typeof detectSeries>[0]) =>
-    detectSeries(rows, new Date(Math.max(...rows.map((row) => row.date.getTime()))));
-
   it('reports no change while the price is steady', () => {
     const series = detectAtLastCharge([
       expense(DAY(2025, 0, 8), 11.99, 'Spotify'),

@@ -25,10 +25,10 @@ import {
 import type { TransactionRow } from './transaction';
 import { usePhoneLayout } from './usePhoneLayout';
 
-export interface TransactionDetailBodyProps {
+interface TransactionDetailBodyProps {
   row: TransactionRow;
   categories: string[];
-  busy?: boolean;
+  busy: boolean;
   onCategoryChange: (category: string) => void;
   onNoteChange: (notes: string) => void;
   onFlag: (changes: { isTransfer?: boolean; hidden?: boolean }) => void;
@@ -45,7 +45,7 @@ export interface TransactionDetailBodyProps {
 export const TransactionDetailBody: React.FC<TransactionDetailBodyProps> = ({
   row,
   categories,
-  busy = false,
+  busy,
   onCategoryChange,
   onNoteChange,
   onFlag,
@@ -172,16 +172,16 @@ export const TransactionDetailBody: React.FC<TransactionDetailBodyProps> = ({
   );
 };
 
-export interface TransactionDetailProps {
+interface TransactionDetailProps {
+  /** The open transaction, or null when the sheet is closed. */
   row: TransactionRow | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
   categories: string[];
-  busy?: boolean;
-  onCategoryChange: (category: string) => void;
-  onNoteChange: (notes: string) => void;
-  onFlag: (changes: { isTransfer?: boolean; hidden?: boolean }) => void;
-  onToggleReviewed: () => void;
+  busy: boolean;
+  onCategoryChange: (row: TransactionRow, category: string) => void;
+  onNoteChange: (id: string, notes: string) => void;
+  onFlag: (row: TransactionRow, changes: { isTransfer?: boolean; hidden?: boolean }) => void;
+  onToggleReviewed: (row: TransactionRow) => void;
 }
 
 /**
@@ -190,10 +190,9 @@ export interface TransactionDetailProps {
  */
 export const TransactionDetail: React.FC<TransactionDetailProps> = ({
   row,
-  open,
-  onOpenChange,
+  onClose,
   categories,
-  busy = false,
+  busy,
   onCategoryChange,
   onNoteChange,
   onFlag,
@@ -202,7 +201,7 @@ export const TransactionDetail: React.FC<TransactionDetailProps> = ({
   const phone = usePhoneLayout();
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={row !== null} onOpenChange={open => !open && onClose()}>
       <SheetContent
         side={phone ? 'bottom' : 'right'}
         className={cn('gap-0 p-0', phone ? 'max-h-[90dvh]' : 'w-full sm:max-w-md')}
@@ -219,9 +218,9 @@ export const TransactionDetail: React.FC<TransactionDetailProps> = ({
                 row={row}
                 categories={categories}
                 busy={busy}
-                onCategoryChange={onCategoryChange}
-                onNoteChange={onNoteChange}
-                onFlag={onFlag}
+                onCategoryChange={category => onCategoryChange(row, category)}
+                onNoteChange={notes => onNoteChange(row.id, notes)}
+                onFlag={changes => onFlag(row, changes)}
               />
             </div>
 
@@ -230,7 +229,7 @@ export const TransactionDetail: React.FC<TransactionDetailProps> = ({
                 variant={row.reviewed ? 'outline' : 'default'}
                 className="h-12 w-full text-base md:h-10 md:text-sm"
                 disabled={busy}
-                onClick={onToggleReviewed}
+                onClick={() => onToggleReviewed(row)}
               >
                 {row.reviewed ? 'Mark as not reviewed' : 'Mark as reviewed'}
               </Button>

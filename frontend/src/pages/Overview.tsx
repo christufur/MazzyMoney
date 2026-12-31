@@ -3,7 +3,6 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import SidebarLayout from '../components/layout/SidebarLayout';
 import {
-  accountAPI,
   analyticsAPI,
   budgetAPI,
   monthNoteAPI,
@@ -76,7 +75,6 @@ const Overview: React.FC = () => {
   const [upcoming, setUpcoming] = useState<RecurringSeries[]>([]);
   const [netWorth, setNetWorth] = useState<NetWorthResponse | null>(null);
   const [sync, setSync] = useState<SyncInfo | null>(null);
-  const [connected, setConnected] = useState<boolean | null>(null);
   const [target, setTarget] = useState<number | null>(null);
   // The month a "Close …" link points at: last month in the first week, or a past month on view. Null once closed.
   const [toClose, setToClose] = useState<string | null>(null);
@@ -89,14 +87,12 @@ const Overview: React.FC = () => {
     const today = new Date().getDate();
     const prevMonth = addMonths(month, -1);
     try {
-      const [monthTx, budgetRes, accounts] = await Promise.all([
+      const [monthTx, budgetRes] = await Promise.all([
         transactionAPI.getTransactions({ ...rangeFor(month), limit: 1 }),
         budgetAPI.getBudgets(month),
-        accountAPI.getAccounts(),
       ]);
       setSummary({ income: monthTx.summary?.income ?? 0, expenses: monthTx.summary?.expenses ?? 0 });
       setBudgets(budgetRes.budgets ?? []);
-      setConnected(Boolean(accounts?.connected));
 
       // Secondary panels: a failure here leaves the panel empty instead of failing the page.
       const [prevTx, reviewTx, rec, nw, st, mine, prevNote, curDaily, prevDaily] = await Promise.allSettled([
@@ -117,7 +113,7 @@ const Overview: React.FC = () => {
       );
       setReview(
         reviewTx.status === 'fulfilled'
-          ? { rows: (reviewTx.value.transactions ?? []).slice(0, 4), total: reviewTx.value.pagination?.totalCount ?? 0 }
+          ? { rows: reviewTx.value.transactions ?? [], total: reviewTx.value.pagination?.totalCount ?? 0 }
           : { rows: [], total: 0 }
       );
       setUpcoming(rec.status === 'fulfilled' ? rec.value.upcoming.slice(0, 5) : []);
@@ -231,7 +227,7 @@ const Overview: React.FC = () => {
   );
 
   // No bank and no account made by hand: every card would say $0, so say what to do instead.
-  if (!loading && !error && connected === false && netWorth?.accounts.length === 0) {
+  if (!loading && !error && sync?.connected === false && netWorth?.accounts.length === 0) {
     return (
       <SidebarLayout title="Dashboard">
         <EmptyState
@@ -298,7 +294,7 @@ const Overview: React.FC = () => {
         </div>
       )}
 
-      {connected === false && !loading && (
+      {sync?.connected === false && !loading && (
         <div className="sheet mb-4 px-4 py-3.5 text-sm text-ink md:mb-6">
           No bank is connected yet.{' '}
           <Link to="/connections" className="font-medium text-primary underline-offset-4 hover:underline">

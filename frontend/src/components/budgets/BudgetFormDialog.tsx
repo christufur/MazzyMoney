@@ -42,7 +42,7 @@ interface BudgetFormData {
   startMonth: string;
 }
 
-export interface BudgetFormDialogProps {
+interface BudgetFormDialogProps {
   open: boolean;
   editingBudget: Budget | null;
   defaultStartMonth: string;
@@ -77,23 +77,13 @@ export const BudgetFormDialog: React.FC<BudgetFormDialogProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    if (editingBudget) {
-      setFormData({
-        name: editingBudget.name,
-        category: editingBudget.category,
-        amount: editingBudget.amount.toString(),
-        rollover: editingBudget.rollover,
-        startMonth: defaultStartMonth,
-      });
-    } else {
-      setFormData({
-        name: '',
-        category: '',
-        amount: '',
-        rollover: false,
-        startMonth: defaultStartMonth,
-      });
-    }
+    setFormData({
+      name: editingBudget?.name ?? '',
+      category: editingBudget?.category ?? '',
+      amount: editingBudget?.amount.toString() ?? '',
+      rollover: editingBudget?.rollover ?? false,
+      startMonth: defaultStartMonth,
+    });
     setFormErrors({});
   }, [open, editingBudget, defaultStartMonth]);
 

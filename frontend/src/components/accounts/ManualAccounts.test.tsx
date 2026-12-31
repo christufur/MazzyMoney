@@ -32,10 +32,8 @@ vi.mock('../../services/api', () => ({
   accountAPI: {
     getAccounts: vi.fn(),
     createManual: vi.fn(),
-    updateManual: vi.fn(),
     updateManualBalance: vi.fn(),
     deleteManual: vi.fn(),
-    getManualHistory: vi.fn(),
     importCsv: vi.fn(),
   },
 }));

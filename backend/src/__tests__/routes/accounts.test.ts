@@ -71,20 +71,16 @@ describe('GET /api/accounts', () => {
     await prisma.$disconnect();
   });
 
-  it('returns an empty, disconnected payload for a new user', async () => {
+  it('returns no accounts for a new user', async () => {
     const response = await request(app)
       .get('/api/accounts')
       .set('Authorization', authHeader());
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({
-      accounts: [],
-      institution: null,
-      connected: false,
-      summary: { totalAccounts: 0, totalBalance: 0, totalAvailable: 0 },
-    });  });
+    expect(response.body).toEqual({ accounts: [] });
+  });
 
-  it('returns Plaid and manual accounts ordered by createdAt with a summary', async () => {
+  it('returns Plaid and manual accounts ordered by createdAt', async () => {
     const item = await prisma.plaidItem.create({
       data: {
         userId: USER_ID,
@@ -153,8 +149,6 @@ describe('GET /api/accounts', () => {
       .set('Authorization', authHeader());
 
     expect(response.status).toBe(200);
-    expect(response.body.connected).toBe(true);
-    expect(response.body.institution).toEqual({ name: 'Accounts Bank' });
     expect(response.body.accounts).toHaveLength(2);
     expect(response.body.accounts[0]).toMatchObject({
       account_id: `acc-plaid-${stamp}`,
@@ -181,14 +175,9 @@ describe('GET /api/accounts', () => {
     expect(manual.account_id).toBeTruthy();
     expect(manual.account_id).not.toBe(`acc-plaid-${stamp}`);
 
-    expect(response.body.summary).toEqual({
-      totalAccounts: 2,
-      totalBalance: 6000,
-      totalAvailable: 900,
-    });
   });
 
-  it('is connected when the user has an item, and lists accounts with no Plaid calls', async () => {
+  it('lists accounts with no Plaid calls when the user has an item', async () => {
     await prisma.plaidItem.create({
       data: {
         userId: USER_ID,
@@ -206,9 +195,7 @@ describe('GET /api/accounts', () => {
       .set('Authorization', authHeader());
 
     expect(response.status).toBe(200);
-    expect(response.body.connected).toBe(true);
     expect(response.body.accounts).toEqual([]);
-    expect(response.body.institution).toEqual({ name: 'Empty Bank' });
     expect(anyPlaidCall).not.toHaveBeenCalled();
   });
 
@@ -231,7 +218,7 @@ describe('GET /api/accounts', () => {
 
     expect((await get('/api/accounts')).body.accounts[0]).toMatchObject({ ...fresh, institutionName: 'Age Bank' });
     expect((await get('/api/networth')).body.accounts[0]).toMatchObject({
-      ...fresh, availableBalance: 3715.63, creditLimit: 5000,
+      ...fresh, availableBalance: 3715.63,
     });
 
     // A sync that finds nothing new still moves lastSyncAt, so the cached answer must go.

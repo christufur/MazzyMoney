@@ -7,28 +7,17 @@ interface PlaidLinkProps {
   onSuccess: () => void;
   /** When set, Link opens in update mode for this Item (a re-login, never a new connection). */
   itemId?: string;
-  buttonText?: string;
+  buttonText: string;
   className?: string;
-  /** Maps to the shadcn Button variants; the primary (default) one is the primary action button. */
-  variant?: 'primary' | 'secondary' | 'outline' | 'ghost';
-  /** Maps to the shadcn Button sizes. */
-  size?: 'default' | 'sm' | 'lg';
+  size?: 'default' | 'sm';
   disabled?: boolean;
 }
 
 const ITEM_LIMIT_MESSAGE = 'All 10 free bank connections are in use. Remove one first.';
 const DUPLICATE_INSTITUTION_MESSAGE = 'This bank is already connected. Use Reconnect instead.';
 
-const readErrorCode = (err: any): string | undefined => {
-  const data = err?.response?.data;
-  if (!data) return undefined;
-  if (typeof data.error === 'string' && data.error !== '') return data.error;
-  if (typeof data.error?.error_code === 'string') return data.error.error_code;
-  return undefined;
-};
-
 const errorMessageFor = (err: any, fallback: string): string => {
-  switch (readErrorCode(err)) {
+  switch (err?.response?.data?.error) {
     case 'ITEM_LIMIT':
       return ITEM_LIMIT_MESSAGE;
     case 'DUPLICATE_INSTITUTION':
@@ -40,26 +29,11 @@ const errorMessageFor = (err: any, fallback: string): string => {
   }
 };
 
-/** The old "primary"/"secondary" names, mapped onto the shadcn variants. */
-const buttonVariant = (variant: PlaidLinkProps['variant']) => {
-  switch (variant) {
-    case 'secondary':
-      return 'secondary' as const;
-    case 'outline':
-      return 'outline' as const;
-    case 'ghost':
-      return 'ghost' as const;
-    default:
-      return 'default' as const;
-  }
-};
-
 export const PlaidLink: React.FC<PlaidLinkProps> = ({
   onSuccess,
   itemId,
-  buttonText = 'Connect bank',
+  buttonText,
   className,
-  variant = 'primary',
   size = 'default',
   disabled = false,
 }) => {
@@ -138,8 +112,6 @@ export const PlaidLink: React.FC<PlaidLinkProps> = ({
     open();
   }, [open]);
 
-  const resolvedVariant = buttonVariant(variant);
-
   if (error) {
     return (
       <div
@@ -171,7 +143,6 @@ export const PlaidLink: React.FC<PlaidLinkProps> = ({
 
   return (
     <Button
-      variant={resolvedVariant}
       size={size}
       className={className}
       onClick={handleClick}

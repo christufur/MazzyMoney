@@ -19,12 +19,10 @@ interface SmartCategorySelectorProps {
   transactionId: string;
   currentCategory: string;
   onUpdate: (category: string) => void;
-  compact?: boolean;
   /** 'row' renders a full-width 48px row for detail sheets and phone review cards. */
   variant?: 'pill' | 'row';
   /** A page that already has the list passes it in; otherwise the selector loads it. */
   categories?: string[];
-  className?: string;
 }
 
 // One request for the whole app: the list is owned by the backend and never changes
@@ -54,10 +52,8 @@ export const SmartCategorySelector: React.FC<SmartCategorySelectorProps> = ({
   transactionId,
   currentCategory,
   onUpdate,
-  compact = false,
   variant = 'pill',
   categories: presetCategories,
-  className,
 }) => {
   const phone = usePhoneLayout();
   const [isOpen, setIsOpen] = useState(false);
@@ -136,15 +132,8 @@ export const SmartCategorySelector: React.FC<SmartCategorySelectorProps> = ({
 
   const triggerClass =
     variant === 'row'
-      ? cn(
-          'flex min-h-12 w-full items-center gap-3 rounded-md border border-rule bg-card px-3 py-2 text-ink transition-colors hover:bg-canvas disabled:opacity-50',
-          className
-        )
-      : cn(
-          'inline-flex max-w-full items-center gap-1.5 rounded-full bg-muted text-ink transition-colors hover:bg-secondary disabled:opacity-50',
-          compact ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-sm',
-          className
-        );
+      ? 'flex min-h-12 w-full items-center gap-3 rounded-md border border-rule bg-card px-3 py-2 text-ink transition-colors hover:bg-canvas disabled:opacity-50'
+      : 'inline-flex max-w-full items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-xs text-ink transition-colors hover:bg-secondary disabled:opacity-50';
 
   if (phone) {
     return (

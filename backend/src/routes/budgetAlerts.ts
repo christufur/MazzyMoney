@@ -2,30 +2,14 @@ import type { Context } from 'hono';
 import { createRouter } from '../http/types';
 import { prisma } from '../lib/prisma';
 import { authenticateToken } from '../middleware/auth';
-import { responseCache } from '../http/cache';
 
 const router = createRouter();
 
 /** `budgetId` comes from the parent mount (`/:budgetId/alerts`), which the route types cannot see. */
 const params = (c: Context) => c.req.param() as { budgetId: string; alertId: string };
 
-router.use('*', authenticateToken, responseCache);
-
-router.get('/', async (c) => {
-  try {
-    const userId = c.var.user.id;
-    const { budgetId } = params(c);
-
-    const alerts = await prisma.budgetAlert.findMany({
-      where: { budgetId, userId }
-    });
-
-    return c.json({ alerts });
-  } catch (error) {
-    console.error('Error fetching budget alerts:', error);
-    return c.json({ error: 'Failed to fetch budget alerts' }, 500);
-  }
-});
+// The parent budgets router already caches responses.
+router.use('*', authenticateToken);
 
 router.post('/', async (c) => {
   try {

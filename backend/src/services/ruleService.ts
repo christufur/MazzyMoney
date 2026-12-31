@@ -8,13 +8,13 @@
 import { prisma } from '../lib/prisma';
 import { sql } from '../lib/db';
 import { CATEGORIES } from './categories';
-import { ruleMatches, type CategorizeInput, type RuleLike } from './categorizer';
+import { ruleMatches } from './categorizer';
 import type { Prisma, Rule } from '../../prisma/generated/prisma';
 
-export const MATCH_MERCHANT_MAX = 100;
-export const SET_MERCHANT_MAX = 80;
-export const PRIORITY_MAX = 1000;
-export const PREVIEW_SAMPLE_SIZE = 10;
+const MATCH_MERCHANT_MAX = 100;
+const SET_MERCHANT_MAX = 80;
+const PRIORITY_MAX = 1000;
+const PREVIEW_SAMPLE_SIZE = 10;
 
 type CategorySourceName = 'PLAID' | 'RULE' | 'USER';
 type TransactionUpdate = Prisma.TransactionUpdateManyMutationInput;
@@ -203,14 +203,6 @@ export async function validateRuleInput(input: unknown, userId: string): Promise
   };
 }
 
-/** How many of the given rows the rule matches right now. */
-export function countMatches(rule: RuleFields | RuleLike, transactions: MatchableTransaction[]): number {
-  const candidate = asRuleLike(rule);
-  return transactions.reduce((count, transaction) => {
-    return ruleMatches(candidate, toCategorizeInput(transaction)) ? count + 1 : count;
-  }, 0);
-}
-
 export class RuleService {
   /** The user's rules, highest priority first, each with the number of rows it matches today. */
   static async list(userId: string): Promise<RuleWithMatchCount[]> {
@@ -242,9 +234,9 @@ export class RuleService {
   /** A dry run: how many rows a draft would touch, and up to ten of them. Nothing is written. */
   static async preview(userId: string, fields: RuleFields): Promise<PreviewResult> {
     const transactions = await this.matchableTransactions(userId);
-    const matched = transactions.filter((transaction) =>
-      ruleMatches(asRuleLike(fields), toCategorizeInput(transaction))
-    );
+    // Matching never reads the id, so an unsaved draft gets a placeholder.
+    const draft = { ...fields, id: 'draft' };
+    const matched = transactions.filter((transaction) => ruleMatches(draft, transaction));
 
     return {
       matchCount: matched.length,
@@ -264,9 +256,7 @@ export class RuleService {
     if (!rule) return null;
 
     const transactions = await this.matchableTransactions(userId);
-    const matched = transactions.filter((transaction) =>
-      ruleMatches(rule, toCategorizeInput(transaction))
-    );
+    const matched = transactions.filter((transaction) => ruleMatches(rule, transaction));
 
     if (matched.length === 0) {
       return { updated: 0, skippedUserCategory: 0 };
@@ -354,7 +344,9 @@ export class RuleService {
     const rule = await prisma.rule.create({ data: { userId, ...validation.fields } });
     const transactions = await this.matchableTransactions(userId);
 
-    return { status: 'created', rule, matchCount: countMatches(rule, transactions) };
+    const matchCount = transactions.filter((row) => ruleMatches(rule, row)).length;
+
+    return { status: 'created', rule, matchCount };
   }
 
   private static async matchableTransactions(userId: string): Promise<MatchableTransaction[]> {
@@ -416,23 +408,6 @@ function parseBoolean(
   }
 
   return { ok: true, value };
-}
-
-/**
- * `RuleLike` carries an id only because `categorize` reports which rule won; matching never reads
- * it, so a draft gets a placeholder.
- */
-function asRuleLike(rule: RuleFields | RuleLike): RuleLike {
-  return { ...rule, id: 'id' in rule ? rule.id : 'draft' };
-}
-
-function toCategorizeInput(transaction: MatchableTransaction): CategorizeInput {
-  return {
-    name: transaction.name,
-    merchantName: transaction.merchantName,
-    amount: transaction.amount,
-    accountId: transaction.accountId,
-  };
 }
 
 function toSample(transaction: MatchableTransaction): PreviewResult['sample'][number] {

@@ -15,7 +15,7 @@ const server = Bun.spawn(['bun', 'src/index.ts'], {
 const headers = { authorization: `Bearer ${jwt.sign({ userId: 'u1' }, process.env.JWT_SECRET!, { expiresIn: '1h' })}` };
 const today = new Date().toISOString().slice(0, 10);
 const month = today.slice(0, 7);
-export const READS: Record<string, string> = {
+const READS: Record<string, string> = {
   me: '/api/auth/me',
   'transactions p1': '/api/transactions?page=1&limit=50',
   'transactions p100': '/api/transactions?page=100&limit=50',
@@ -30,12 +30,8 @@ export const READS: Record<string, string> = {
   'budget suggestions': '/api/budgets/suggestions',
   'net worth 6m': '/api/networth?range=6m',
   'net worth all': '/api/networth?range=all',
-  'analytics trends': '/api/analytics/trends?months=12',
   'analytics insights': '/api/analytics/insights',
   'analytics merchants': '/api/analytics/merchants?limit=10',
-  'analytics weekday': '/api/analytics/day-of-week',
-  'analytics year': `/api/analytics/monthly-summary?year=${today.slice(0, 4)}`,
-  'analytics forecast': '/api/analytics/forecast',
   recurring: '/api/recurring',
   rules: '/api/rules',
 };

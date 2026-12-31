@@ -50,13 +50,6 @@ const MINUS = '\u2212';
 const ACCOUNT_TYPE_LABELS: Record<string, string> = {
   depository: 'Bank account',
   credit: 'Credit card',
-  loan: 'Loan',
-  investment: 'Investment',
-  retirement: 'Retirement',
-  property: 'Property',
-  vehicle: 'Vehicle',
-  cash: 'Cash',
-  other: 'Other',
 };
 
 const ACCOUNT_TYPE_PLURALS: Record<string, string> = {
@@ -87,8 +80,9 @@ const signedChange = (amount: number) => `${amount < 0 ? MINUS : '+'}${money(Mat
 /** A balance: "$25,000.00" / "−$22,000.00". */
 const signedBalance = (amount: number) => `${amount < 0 ? MINUS : ''}${money(Math.abs(amount))}`;
 
-const formatDay = (iso: string) =>
-  new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+/** Read in UTC so a date never shifts a day west of Greenwich. */
+const formatDay = (iso: string, year?: 'numeric') =>
+  new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year, timeZone: 'UTC' });
 
 const formatPercent = (percent: number) => `${percent < 0 ? MINUS : '+'}${Math.abs(percent).toFixed(1)}%`;
 
@@ -101,24 +95,6 @@ const formatAxisMoney = (amount: number) => {
   if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`;
   return `${sign}$${abs.toFixed(0)}`;
 };
-
-const parseDay = (date: string) => new Date(`${date}T00:00:00Z`);
-
-/** Short month labels; UTC so a date never shifts a day west of Greenwich. */
-const formatShortDate = (date: string) =>
-  parseDay(date).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
-
-const formatLongDate = (date: string) =>
-  parseDay(date).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
 
 interface AccountGroup {
   type: string;
@@ -177,7 +153,7 @@ const ChartTooltip: React.FC<ChartTooltipProps> = ({ active, label, payload }) =
 
   return (
     <div className="min-w-[12rem] rounded-md border border-rule bg-card px-3 py-2 shadow-sm">
-      <p className="mb-1.5 text-xs text-muted-foreground">{formatLongDate(String(label))}</p>
+      <p className="mb-1.5 text-xs text-muted-foreground">{formatDay(String(label), 'numeric')}</p>
       <dl className="space-y-0.5 text-sm">
         <div className="flex justify-between gap-4">
           <dt className="text-ink">Net worth</dt>
@@ -345,9 +321,6 @@ const NetWorthChart: React.FC = () => {
   const liabilities = accounts.filter((account) => account.isLiability);
 
   const netWorth = data?.current.netWorth ?? 0;
-  const changeAmount = change?.amount ?? 0;
-  const percent = change?.percent ?? null;
-  const changePositive = changeAmount >= 0;
 
   if (data && !error && accounts.length === 0 && points.length === 0) {
     return (
@@ -380,25 +353,25 @@ const NetWorthChart: React.FC = () => {
                 {data ? money(netWorth) : '-'}
               </p>
             )}
-            {data && !change && points.length === 1 && (
+            {points.length === 1 && (
               <p className="mt-1 text-sm text-muted-foreground">
                 History starts {formatDay(points[0].date)}. The chart fills in as each day is recorded.
               </p>
             )}
-            {data && change && (
+            {change && (
               <p className="mt-1 text-sm">
                 <span
                   className={cn(
                     'font-medium tabular-nums',
-                    changePositive ? 'text-positive-ink' : 'text-ink'
+                    change.amount >= 0 ? 'text-positive-ink' : 'text-ink'
                   )}
                   data-testid="net-worth-change"
                 >
-                  {signedChange(changeAmount)}
+                  {signedChange(change.amount)}
                 </span>
-                {percent !== null && (
+                {change.percent !== null && (
                   <span className="ml-1.5 tabular-nums text-muted-foreground">
-                    ({formatPercent(percent)})
+                    ({formatPercent(change.percent)})
                   </span>
                 )}
                 <span className="ml-1.5 text-muted-foreground">since {formatDay(points[0].date)}</span>
@@ -440,7 +413,7 @@ const NetWorthChart: React.FC = () => {
                     <CartesianGrid vertical={false} stroke="var(--border)" />
                     <XAxis
                       dataKey="date"
-                      tickFormatter={formatShortDate}
+                      tickFormatter={(date) => formatDay(date)}
                       tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
                       tickLine={false}
                       axisLine={false}

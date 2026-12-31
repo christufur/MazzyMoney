@@ -21,8 +21,6 @@ const userEmail = `alerts-${stamp}@example.com`;
 const accountId = `alerts-test-account-${stamp}`;
 
 const thisMonth = monthKey(now);
-const monthOffset = (offset: number) =>
-  monthKey(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1)));
 const startOfMonth = (offset: number) =>
   new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
 const dayIn = (offset: number, day = 10) =>
@@ -269,7 +267,7 @@ describe('BudgetAlertService', () => {
   });
 
   it('uses available money including rollover for the percentage', async () => {
-    const budget = await makeBudget({ rollover: true, startDate: startOfMonth(-1) });
+    await makeBudget({ rollover: true, startDate: startOfMonth(-1) });
 
     // Last month: 100 of 500 spent, so 400 rolls over.
     await addSpending(100, { monthOffset: -1 });
@@ -284,7 +282,7 @@ describe('BudgetAlertService', () => {
   });
 
   it('fires when rollover money runs out', async () => {
-    const budget = await makeBudget({ rollover: true, startDate: startOfMonth(-1) });
+    await makeBudget({ rollover: true, startDate: startOfMonth(-1) });
 
     // Last month overspent by 100: this month has 400 available.
     await addSpending(600, { monthOffset: -1 });

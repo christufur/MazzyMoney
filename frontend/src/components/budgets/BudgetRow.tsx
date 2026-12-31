@@ -16,7 +16,7 @@ import type { Budget, BudgetAlert } from '@/services/api';
 import { IconBadge } from '@/components/shared/IconBadge';
 import { Button } from '@/components/ui/button';
 import { categoryIcon } from '@/lib/category';
-import { money, moneyWhole, rangeFor, wholeDiff } from '@/lib/money';
+import { money, moneyWhole, monthName, rangeFor, wholeDiff } from '@/lib/money';
 import { transactionsLink } from '@/lib/transactionsLink';
 import { cn } from '@/lib/utils';
 
@@ -33,14 +33,13 @@ const rolloverLabel = (rolloverIn: number) =>
     ? `includes ${money(rolloverIn)} rolled over`
     : `includes −${money(Math.abs(rolloverIn))} overspent last month`;
 
-export interface BudgetRowProps {
+interface BudgetRowProps {
   budget: Budget;
   month: string;
   expanded: boolean;
   chartMax: number;
   alerts: BudgetAlert[];
   busy: boolean;
-  formatMonth: (month: string) => string;
   onToggle: () => void;
   onEdit: () => void;
   onAlerts: () => void;
@@ -54,7 +53,6 @@ export const BudgetRow: React.FC<BudgetRowProps> = ({
   chartMax,
   alerts,
   busy,
-  formatMonth,
   onToggle,
   onEdit,
   onAlerts,
@@ -159,7 +157,7 @@ export const BudgetRow: React.FC<BudgetRowProps> = ({
                   formatter={(value) => money(Number(value))}
                   labelFormatter={(_label, payload) => {
                     const month = (payload?.[0]?.payload as { month?: string } | undefined)?.month;
-                    return month ? formatMonth(month) : '';
+                    return month ? monthName(month) : '';
                   }}
                   contentStyle={{
                     background: 'var(--card)',

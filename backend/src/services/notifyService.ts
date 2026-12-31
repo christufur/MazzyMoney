@@ -177,19 +177,9 @@ export class NotifyService {
    */
   static async notify(userId: string, input: NotificationInput): Promise<NotifyResult> {
     try {
-      const base = ntfyBaseUrl();
-      if (!base) {
-        return { sent: false, reason: 'not-configured' };
-      }
-
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { ntfyTopic: true },
-      });
-
-      const topic = user?.ntfyTopic?.trim();
-      if (!topic) {
-        return { sent: false, reason: 'no-topic' };
+      const target = await this.findTarget(userId);
+      if ('reason' in target) {
+        return { sent: false, reason: target.reason };
       }
 
       // Claim the event before sending. A replay, a second cron run or a retried sync
@@ -205,7 +195,7 @@ export class NotifyService {
         throw error;
       }
 
-      const sent = await this.post(base, topic, input);
+      const sent = await this.post(target.base, target.topic, input);
       return sent ? { sent: true } : { sent: false, reason: 'send-failed' };
     } catch (error) {
       console.error(`Notification "${input.kind}" for user ${userId} failed:`, error);
@@ -219,22 +209,12 @@ export class NotifyService {
    */
   static async sendTest(userId: string): Promise<NotifyResult> {
     try {
-      const base = ntfyBaseUrl();
-      if (!base) {
-        return { sent: false, reason: 'not-configured' };
+      const target = await this.findTarget(userId);
+      if ('reason' in target) {
+        return { sent: false, reason: target.reason };
       }
 
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { ntfyTopic: true },
-      });
-
-      const topic = user?.ntfyTopic?.trim();
-      if (!topic) {
-        return { sent: false, reason: 'no-topic' };
-      }
-
-      const sent = await this.post(base, topic, {
+      const sent = await this.post(target.base, target.topic, {
         kind: 'test',
         key: 'test',
         title: 'Mazzy Money',
@@ -385,6 +365,23 @@ export class NotifyService {
     );
 
     return sentences.join(' ');
+  }
+
+  /** Where this user's pushes go, or why they cannot go anywhere. */
+  private static async findTarget(
+    userId: string
+  ): Promise<{ base: string; topic: string } | { reason: NotifyReason }> {
+    const base = ntfyBaseUrl();
+    if (!base) {
+      return { reason: 'not-configured' };
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { ntfyTopic: true },
+    });
+    const topic = user?.ntfyTopic?.trim();
+    return topic ? { base, topic } : { reason: 'no-topic' };
   }
 
   private static async post(

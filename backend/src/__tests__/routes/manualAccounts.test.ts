@@ -314,33 +314,6 @@ describe('POST /api/accounts/manual/:id/balance', () => {
   });
 });
 
-describe('GET /api/accounts/manual/:id/history', () => {
-  it('returns the snapshots oldest first', async () => {
-    const account = await createAccount(USER_ID);
-    const earlier = dayBefore(60);
-    const later = dayBefore(30);
-
-    await prisma.balanceSnapshot.createMany({
-      data: [
-        { accountId: account.id, date: later, balance: 3000 },
-        { accountId: account.id, date: earlier, balance: 2000 },
-      ],
-    });
-
-    const response = await request(app)
-      .get(`/api/accounts/manual/${account.id}/history`)
-      .set('Authorization', authHeader());
-
-    expect(response.status).toBe(200);
-    expect(response.body.snapshots).toEqual([
-      { date: dateOnly(earlier), balance: 2000 },
-      { date: dateOnly(later), balance: 3000 },
-    ]);
-
-    await prisma.account.delete({ where: { id: account.id } });
-  });
-});
-
 describe('DELETE /api/accounts/manual/:id', () => {
   it('deletes the account and its snapshots', async () => {
     const account = await createAccount(USER_ID);
@@ -374,11 +347,6 @@ describe('manual account routes and ownership', () => {
       .set('Authorization', authHeader())
       .send({ balance: 1 });
     expect(balance.status).toBe(404);
-
-    const history = await request(app)
-      .get(`/api/accounts/manual/${other.id}/history`)
-      .set('Authorization', authHeader());
-    expect(history.status).toBe(404);
 
     const remove = await request(app)
       .delete(`/api/accounts/manual/${other.id}`)
@@ -431,11 +399,6 @@ describe('manual account routes and ownership', () => {
       .send({ balance: 999 });
     expect(balance.status).toBe(404);
 
-    const history = await request(app)
-      .get(`/api/accounts/manual/${plaidAccount.id}/history`)
-      .set('Authorization', authHeader());
-    expect(history.status).toBe(404);
-
     const remove = await request(app)
       .delete(`/api/accounts/manual/${plaidAccount.id}`)
       .set('Authorization', authHeader());
@@ -456,7 +419,6 @@ describe('manual account routes and ownership', () => {
     const calls = [
       request(app).put(`/api/accounts/manual/${account.id}`).send({ name: 'x' }),
       request(app).post(`/api/accounts/manual/${account.id}/balance`).send({ balance: 1 }),
-      request(app).get(`/api/accounts/manual/${account.id}/history`),
       request(app).delete(`/api/accounts/manual/${account.id}`),
     ];
 

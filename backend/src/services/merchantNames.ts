@@ -182,8 +182,7 @@ function dropPrefixes(input: string): string {
   }
 
   // A terminal id sits between the channel word and the merchant ("CHECKCARD 1031 SQ *…").
-  // Only 3+ digits: a leading "7" is far more likely the start of "7 ELEVEN".
-  // 4+ digits only: "365 VEND" (365 Retail Markets) keeps its 365.
+  // 4+ digits only: "7 ELEVEN" and "365 VEND" (365 Retail Markets) keep their numbers.
   return text.replace(/^\d{4,8}\s+/, '');
 }
 

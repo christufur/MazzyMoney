@@ -40,8 +40,6 @@ import {
   periodLabelFor,
   toApiParams,
   type DateRange,
-  type Tab,
-  type TypeFilter,
 } from '../components/transactions/transactionFilters';
 import { usePhoneLayout } from '../components/transactions/usePhoneLayout';
 import { ErrorBanner } from '@/components/shared/ErrorBanner';
@@ -51,7 +49,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { onSynced } from '@/lib/freshData';
 import { money, moneyWhole, wholeDiff } from '@/lib/money';
-import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
 const PAGE_SIZE = 50;
@@ -60,7 +57,6 @@ interface Summary {
   income: number;
   expenses: number;
   netAmount: number;
-  totalTransactions: number;
 }
 
 const EMPTY_PAGINATION: PaginationState = {
@@ -126,6 +122,7 @@ const TransactionsPage: React.FC = () => {
     [reload]
   );
 
+  /** Changes the address, and drops a selection of rows that can leave the screen. */
   const updateParams = useCallback(
     (mutate: (next: URLSearchParams) => void, resetPage = true) => {
       setSearchParams(
@@ -137,18 +134,17 @@ const TransactionsPage: React.FC = () => {
         },
         { replace: true, state: origin }
       );
+      setSelected(new Set());
     },
     [setSearchParams, origin]
   );
 
   const setPage = useCallback(
-    (nextPage: number) => {
+    (nextPage: number) =>
       updateParams(next => {
         if (nextPage <= 1) next.delete('page');
         else next.set('page', String(nextPage));
-      }, false);
-      setSelected(new Set());
-    },
+      }, false),
     [updateParams]
   );
 
@@ -167,7 +163,6 @@ const TransactionsPage: React.FC = () => {
         if (trimmed) next.set('search', trimmed);
         else next.delete('search');
       });
-      setSelected(new Set());
     }, 300);
     return () => clearTimeout(timer);
   }, [searchInput, filters.search, updateParams]);
@@ -275,53 +270,16 @@ const TransactionsPage: React.FC = () => {
     };
   }, [params, filters.page, refreshKey, reviewing, setPage]);
 
-  const selectedIds = useMemo(() => Array.from(selected), [selected]);
   const activeFilterCount = activeFilterCountOf(filters);
   const periodLabel = periodLabelFor(filters);
   const account = accounts.find(option => option.id === filters.accountId);
 
-  const handleCategoryFilter = (value: string) => {
+  /** 'all' is the unfiltered state of every key, so it stays out of the address. */
+  const setFilter = (key: string, value: string) =>
     updateParams(next => {
-      if (value === 'all') next.delete('category');
-      else next.set('category', value);
+      if (value === 'all') next.delete(key);
+      else next.set(key, value);
     });
-    setSelected(new Set());
-  };
-
-  const handleAccountFilter = (value: string) => {
-    updateParams(next => {
-      if (value === 'all') next.delete('account');
-      else next.set('account', value);
-    });
-    setSelected(new Set());
-  };
-
-  const handleDateRangeFilter = (value: DateRange) => {
-    updateParams(next => {
-      next.delete('from');
-      next.delete('to');
-      if (value === '90') next.delete('range');
-      else next.set('range', value);
-    });
-    setSelected(new Set());
-  };
-
-  const handleTypeFilter = (value: TypeFilter) => {
-    updateParams(next => {
-      if (value === 'all') next.delete('type');
-      else next.set('type', value);
-    });
-    setSelected(new Set());
-  };
-
-  const handleTabChange = (value: Tab) => {
-    updateParams(next => {
-      if (value === 'review') next.set('tab', 'review');
-      else next.delete('tab');
-    });
-    setSelected(new Set());
-    setSelectMode(false);
-  };
 
   const clearFilters = () => {
     updateParams(next => {
@@ -330,7 +288,6 @@ const TransactionsPage: React.FC = () => {
       }
     });
     setSearchInput('');
-    setSelected(new Set());
   };
 
   const toggleRow = (id: string) => {
@@ -354,12 +311,12 @@ const TransactionsPage: React.FC = () => {
   };
 
   const runBulk = async (changes: TransactionBulkChanges, message: string) => {
-    if (selectedIds.length === 0) return;
+    if (selected.size === 0) return;
 
     try {
       setBusy(true);
       setActionError(null);
-      await transactionAPI.bulkUpdate(selectedIds, changes);
+      await transactionAPI.bulkUpdate([...selected], changes);
       setSelected(new Set());
       setSelectMode(false);
       reload();
@@ -479,10 +436,16 @@ const TransactionsPage: React.FC = () => {
     filters,
     categories,
     accounts,
-    onCategoryChange: handleCategoryFilter,
-    onAccountChange: handleAccountFilter,
-    onDateRangeChange: handleDateRangeFilter,
-    onTypeChange: handleTypeFilter,
+    onCategoryChange: (value: string) => setFilter('category', value),
+    onAccountChange: (value: string) => setFilter('account', value),
+    onTypeChange: (value: string) => setFilter('type', value),
+    onDateRangeChange: (value: DateRange) =>
+      updateParams(next => {
+        next.delete('from');
+        next.delete('to');
+        if (value === '90') next.delete('range');
+        else next.set('range', value);
+      }),
   };
 
   // Three figures share one line on a phone: cents would make them touch.
@@ -589,6 +552,23 @@ const TransactionsPage: React.FC = () => {
       </EmptyState>
     );
 
+  const listProps = {
+    dayGroups,
+    pagination,
+    loading,
+    error,
+    emptyState,
+    hideAccount: Boolean(account),
+    selected,
+    allOnPageSelected,
+    onToggleAllOnPage: toggleAllOnPage,
+    onToggleRow: toggleRow,
+    onOpenDetail: setDetailRow,
+    onReload: reload,
+    onPrevPage: () => setPage(filters.page - 1),
+    onNextPage: () => setPage(filters.page + 1),
+  };
+
   const listPanel = (
     <div className="space-y-4">
       {phone ? (
@@ -620,50 +600,22 @@ const TransactionsPage: React.FC = () => {
 
       {phone ? (
         <PhoneTransactionList
-          dayGroups={dayGroups}
-          rowCount={rows.length}
-          pagination={pagination}
-          loading={loading}
-          error={error}
-          emptyState={emptyState}
-          hideAccount={Boolean(account)}
+          {...listProps}
           selectMode={selectMode}
-          selected={selected}
-          allOnPageSelected={allOnPageSelected}
           onEnterSelectMode={() => setSelectMode(true)}
-          onToggleAllOnPage={toggleAllOnPage}
-          onToggleRow={toggleRow}
-          onOpenDetail={setDetailRow}
-          onReload={reload}
-          onPrevPage={() => setPage(Math.max(1, filters.page - 1))}
-          onNextPage={() => setPage(filters.page + 1)}
         />
       ) : (
         <DesktopTransactionTable
-          dayGroups={dayGroups}
-          rowCount={rows.length}
-          pagination={pagination}
+          {...listProps}
           categories={categories}
-          loading={loading}
           busy={busy}
-          error={error}
-          emptyState={emptyState}
-          selected={selected}
-          allOnPageSelected={allOnPageSelected}
           reviewActions={reviewActions}
-          hideAccount={Boolean(account)}
-          onToggleAllOnPage={toggleAllOnPage}
-          onToggleRow={toggleRow}
           onClearSelection={() => setSelected(new Set())}
           onMarkSelectedReviewed={markSelectedReviewed}
           onBulkChange={runBulk}
           onCategoryChange={changeCategory}
           onNoteChange={setNotes}
           onToggleReviewed={toggleReviewed}
-          onOpenDetail={setDetailRow}
-          onReload={reload}
-          onPrevPage={() => setPage(Math.max(1, filters.page - 1))}
-          onNextPage={() => setPage(filters.page + 1)}
         />
       )}
     </div>
@@ -682,7 +634,7 @@ const TransactionsPage: React.FC = () => {
       }
     >
       {reviewing ? (
-        <ReviewQueue />
+        <ReviewQueue categories={categories} />
       ) : (
         <div className="space-y-4 md:space-y-6">
           {account && <AccountHeader account={account}>{!phone && summaryFigures}</AccountHeader>}
@@ -697,14 +649,16 @@ const TransactionsPage: React.FC = () => {
             summaryCard
           )}
 
-          <Tabs value={filters.tab} onValueChange={value => handleTabChange(value as Tab)}>
+          <Tabs
+            value={filters.tab}
+            onValueChange={value => {
+              setFilter('tab', value);
+              setSelectMode(false);
+            }}
+          >
             <TabsList
               aria-label="Transaction views"
-              className={cn(
-                phone
-                  ? 'grid h-11 w-full grid-cols-2 p-0.5'
-                  : 'w-fit'
-              )}
+              className={phone ? 'grid h-11 w-full grid-cols-2 p-0.5' : undefined}
             >
               <TabsTrigger value="all" className={segmentedTriggerClass}>
                 All
@@ -736,7 +690,7 @@ const TransactionsPage: React.FC = () => {
 
           {phone && selectMode && (
             <PhoneBulkBar
-              selectedCount={selectedIds.length}
+              selectedCount={selected.size}
               categories={categories}
               busy={busy}
               onMarkReviewed={markSelectedReviewed}
@@ -747,24 +701,13 @@ const TransactionsPage: React.FC = () => {
 
           <TransactionDetail
             row={detailRow}
-            open={Boolean(detailRow)}
-            onOpenChange={open => {
-              if (!open) setDetailRow(null);
-            }}
+            onClose={() => setDetailRow(null)}
             categories={categories}
             busy={busy}
-            onCategoryChange={nextCategory => {
-              if (detailRow) changeCategory(detailRow, nextCategory);
-            }}
-            onNoteChange={notes => {
-              if (detailRow) setNotes(detailRow.id, notes);
-            }}
-            onFlag={changes => {
-              if (detailRow) setFlag(detailRow, changes);
-            }}
-            onToggleReviewed={() => {
-              if (detailRow) toggleReviewed(detailRow);
-            }}
+            onCategoryChange={changeCategory}
+            onNoteChange={setNotes}
+            onFlag={setFlag}
+            onToggleReviewed={toggleReviewed}
           />
         </div>
       )}

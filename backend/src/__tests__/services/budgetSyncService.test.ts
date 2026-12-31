@@ -145,8 +145,6 @@ describe('BudgetSyncService month snapshots', () => {
     // A different category never counts.
     await addTransaction({ monthOffset: 0, amount: 70, category: 'Food & Dining' });
 
-    expect(await BudgetSyncService.spentInMonth(budget, thisMonth)).toBe(40);
-
     const snapshot = await BudgetSyncService.budgetForMonth(budget, thisMonth);
     expect(snapshot).toMatchObject({
       month: thisMonth,

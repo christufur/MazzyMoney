@@ -297,11 +297,10 @@ describe('PlaidLink', () => {
 
   it('reconnects in update mode without exchanging a token', async () => {
     const onSuccess = vi.fn();
-    render(<PlaidLink itemId="item-2" onSuccess={onSuccess} buttonText="Reconnect" variant="outline" />);
+    render(<PlaidLink itemId="item-2" onSuccess={onSuccess} buttonText="Reconnect" />);
 
-    const button = await screen.findByRole('button', { name: 'Reconnect' });
+    await screen.findByRole('button', { name: 'Reconnect' });
     expect(createLinkToken).toHaveBeenCalledWith('item-2');
-    expect(button).toHaveAttribute('data-variant', 'outline');
 
     // Update mode returns no public token for a new Item, so nothing is exchanged.
     await act(async () => {
