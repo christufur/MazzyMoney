@@ -1,6 +1,14 @@
-import bcrypt from 'bcryptjs';
 import { prisma } from '../lib/prisma';
 import { generateToken } from './jwtService';
+
+// Bun's built-in bcrypt runs off the main thread, so a login no longer freezes other requests.
+// Hashes are the same format as before. bcrypt itself only reads 72 bytes; Bun would treat a longer
+// password differently from the old library, so it is cut here to keep existing hashes valid.
+const passwordBytes = (password: string) => Buffer.from(password, 'utf8').subarray(0, 72);
+const hashPassword = (password: string) =>
+  Bun.password.hash(passwordBytes(password), { algorithm: 'bcrypt', cost: 10 });
+const passwordMatches = (password: string, hash: string) =>
+  Bun.password.verify(passwordBytes(password), hash, 'bcrypt');
 
 // The only user shape that may leave the server: no password hash, no Plaid token.
 type UserRow = {
@@ -59,7 +67,7 @@ export const registerUser = async (
     }
 
     // Hash password
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const hashedPassword = await hashPassword(password);
 
     // Create user
     const user = await prisma.user.create({
@@ -104,7 +112,7 @@ export const loginUser = async (email: string, password: string) => {
       throw new Error("Invalid credentials");
     }
 
-    const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
+    const isPasswordValid = await passwordMatches(password, user.passwordHash);
 
     if (!isPasswordValid) {
       throw new Error("Invalid credentials");

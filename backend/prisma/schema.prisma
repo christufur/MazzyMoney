@@ -160,8 +160,11 @@ model Transaction {
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@unique([accountId, importHash])
-  @@index([userId, date])
-  @@index([accountId, date])
+  // Covering index: lists sort by it and totals read only these columns, straight from the index.
+  // The migration also adds a trigram search index, which Prisma cannot describe (and ignores).
+  @@index([userId, date(sort: Desc), id(sort: Desc), amount, primaryCategory, isTransfer, hidden, merchantName], map: "transactions_totals_idx")
+  // Covering index for the net worth history: daily totals per account.
+  @@index([accountId, date, amount, pending])
   @@index([primaryCategory])
   @@index([userId, reviewed])
   @@map("transactions")

@@ -5,7 +5,7 @@ import jwt from 'jsonwebtoken';
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-secret';
 
-import { app } from '../../index';
+import { app } from '../testApp';
 import { prisma } from '../../lib/prisma';
 import { CATEGORIES } from '../../services/categories';
 

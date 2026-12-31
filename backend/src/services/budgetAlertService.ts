@@ -257,8 +257,9 @@ export class BudgetAlertService {
 
     const month = BudgetSyncService.currentMonth();
 
+    const table = await BudgetSyncService.loadSpending(userId, budgets, month);
     for (const budget of budgets) {
-      const snapshot = await BudgetSyncService.budgetForMonth(budget, month);
+      const snapshot = await BudgetSyncService.budgetForMonth(budget, month, table);
       await this.evaluateBudgetAlerts(budget, snapshot, { userEmail: user.email });
     }
   }
