@@ -279,7 +279,9 @@ describe('Budgets page', () => {
     // The row says how far past it is, and the footnote says what happens next.
     expect(screen.getByText('$50 over')).toBeInTheDocument();
     expect(
-      screen.getByText('Groceries went past the amount in November 2026. It starts fresh next month.')
+      screen.getByText(
+        `Groceries went past the amount in ${new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}. It starts fresh next month.`
+      )
     ).toBeInTheDocument();
   });
 

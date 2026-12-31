@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { money } from '@/lib/money';
 
@@ -218,8 +219,17 @@ const TransactionsPage: React.FC = () => {
         setError(null);
         const response = await transactionAPI.getTransactions(params);
         if (!active) return;
-        setRows(response.transactions ?? []);
-        setPagination(response.pagination ?? EMPTY_PAGINATION);
+        const nextRows: TransactionRow[] = response.transactions ?? [];
+        const nextPagination: Pagination = response.pagination ?? EMPTY_PAGINATION;
+        setRows(nextRows);
+        setPagination(nextPagination);
+        // A row that left the list must not stay in a bulk edit nobody can see.
+        setSelected(previous => {
+          const kept = nextRows.filter(row => previous.has(row.id)).map(row => row.id);
+          return kept.length === previous.size ? previous : new Set(kept);
+        });
+        // Reviewing the last page empties it, so step back to the page that is now last.
+        if (nextRows.length === 0 && page > 1) setPage(Math.max(1, Math.min(page - 1, nextPagination.totalPages)));
         setSummary(response.summary ?? null);
       } catch (err: any) {
         if (!active) return;
@@ -238,7 +248,7 @@ const TransactionsPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [params, refreshKey, reviewing]);
+  }, [params, page, refreshKey, reviewing]);
 
   const selectedIds = useMemo(() => Array.from(selected), [selected]);
 
@@ -273,23 +283,47 @@ const TransactionsPage: React.FC = () => {
     }
   };
 
-  const markAllOnPageReviewed = async () => {
-    if (rows.length === 0) return;
-
+  /** Marks rows reviewed, says how many, and offers the way back. */
+  const markReviewed = async (findIds: () => string[] | Promise<string[]>) => {
     try {
       setBusy(true);
       setActionError(null);
-      await transactionAPI.bulkUpdate(rows.map(row => row.id), { reviewed: true });
+      const ids = await findIds();
+      if (ids.length > 0) {
+        await transactionAPI.setReviewed(ids, true);
+        toast.success(`${ids.length} transaction${ids.length === 1 ? '' : 's'} marked reviewed`, {
+          action: { label: 'Undo', onClick: () => undoReviewed(ids) },
+        });
+      }
       setSelected(new Set());
-      reload();
     } catch (err: any) {
       setActionError(
         err.response?.data?.error || 'Could not mark these transactions as reviewed. Try again.'
       );
     } finally {
+      // Also after a failure: an earlier batch may have been saved.
+      reload();
       setBusy(false);
     }
   };
+
+  const undoReviewed = async (ids: string[]) => {
+    try {
+      await transactionAPI.setReviewed(ids, false);
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Could not undo that. Try again.');
+    } finally {
+      reload();
+    }
+  };
+
+  const markSelectedReviewed = () =>
+    // Rows that were already reviewed stay out, so Undo cannot un-review them.
+    markReviewed(() => rows.filter(row => selected.has(row.id) && !row.reviewed).map(row => row.id));
+
+  const markPageReviewed = () => markReviewed(() => rows.map(row => row.id));
+
+  const markAllReviewed = () => markReviewed(() => transactionAPI.getUnreviewedIds(params));
 
   const toggleReviewed = async (row: TransactionRow) => {
     try {
@@ -460,7 +494,7 @@ const TransactionsPage: React.FC = () => {
                 variant="outline"
                 size="sm"
                 disabled={busy}
-                onClick={() => runBulk({ reviewed: true }, 'mark these transactions reviewed')}
+                onClick={markSelectedReviewed}
               >
                 Mark reviewed
               </Button>
@@ -501,7 +535,7 @@ const TransactionsPage: React.FC = () => {
               aria-label="Select all on this page"
               checked={allOnPageSelected}
               onCheckedChange={toggleAllOnPage}
-              disabled={rows.length === 0}
+              disabled={loading || rows.length === 0}
             />
             <p className="text-sm text-muted-foreground">
               <span className="font-medium text-ink">{pagination.totalCount}</span>{' '}
@@ -510,9 +544,17 @@ const TransactionsPage: React.FC = () => {
           </div>
 
           {tab === 'review' && rows.length > 0 && (
-            <Button variant="outline" size="sm" onClick={markAllOnPageReviewed} disabled={busy}>
-              Mark all on this page reviewed
-            </Button>
+            // While a new list loads, `rows` is still the old one, so neither button may act on it.
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={markPageReviewed} disabled={busy || loading}>
+                Mark all on this page reviewed
+              </Button>
+              {pagination.totalCount > rows.length && (
+                <Button size="sm" onClick={markAllReviewed} disabled={busy || loading}>
+                  Mark all {pagination.totalCount} reviewed
+                </Button>
+              )}
+            </div>
           )}
         </div>
 
@@ -556,7 +598,9 @@ const TransactionsPage: React.FC = () => {
           </div>
         ) : rows.length === 0 ? (
           <p className="px-4 py-12 text-center text-[15px] text-muted-foreground">
-            No transactions match these filters.
+            {tab === 'review' && reviewCount === 0
+              ? 'All caught up. Every transaction has been reviewed.'
+              : 'No transactions match these filters.'}
           </p>
         ) : (
           <div role="list" aria-label="Transactions">

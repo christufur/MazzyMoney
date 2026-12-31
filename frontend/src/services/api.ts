@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { announceReviewCountChange } from '../lib/reviewCount';
 
 export interface BudgetAlert {
   id: string;
@@ -231,6 +232,10 @@ export interface TransactionBulkChanges extends TransactionChanges {
   category?: string;
 }
 
+/** Server limits: rows per list page, and ids per bulk edit. */
+const MAX_PAGE_SIZE = 200;
+const MAX_BULK_IDS = 500;
+
 export const transactionAPI = {
   /**
    * Get cached transactions with filtering and pagination
@@ -306,6 +311,7 @@ export const transactionAPI = {
    */
   update: async (transactionId: string, changes: TransactionChanges) => {
     const response = await api.put(`/api/transactions/${transactionId}`, changes);
+    announceReviewCountChange();
     return response.data;
   },
 
@@ -318,7 +324,34 @@ export const transactionAPI = {
     changes: TransactionBulkChanges
   ): Promise<{ updated: number }> => {
     const response = await api.put('/api/transactions/bulk', { ids, ...changes });
+    announceReviewCountChange();
     return response.data;
+  },
+
+  /**
+   * Every unreviewed row that matches the filters, not only the page on screen.
+   */
+  getUnreviewedIds: async (filters: TransactionListParams): Promise<string[]> => {
+    const ids = new Set<string>();
+    for (let page = 1; ; page += 1) {
+      const { transactions, pagination } = await transactionAPI.getTransactions({
+        ...filters,
+        reviewed: false,
+        page,
+        limit: MAX_PAGE_SIZE,
+      });
+      for (const row of transactions ?? []) ids.add(row.id);
+      if (!pagination?.hasNext) return Array.from(ids);
+    }
+  },
+
+  /**
+   * Set the reviewed flag on any number of rows, in batches the server accepts.
+   */
+  setReviewed: async (ids: string[], reviewed: boolean): Promise<void> => {
+    for (let start = 0; start < ids.length; start += MAX_BULK_IDS) {
+      await transactionAPI.bulkUpdate(ids.slice(start, start + MAX_BULK_IDS), { reviewed });
+    }
   },
 };
 

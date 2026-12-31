@@ -16,6 +16,8 @@ import type { TransactionRow } from './transaction';
 const PAGE_SIZE = 50;
 /** Ask for the next page while there are still this many rows ahead. */
 const PREFETCH_AT = 3;
+const LOAD_ERROR =
+  'Could not load the review queue. Check that the server is running, then try again.';
 
 interface ReviewQueueProps {
   /** Called when the last card of the queue is answered. */
@@ -38,8 +40,8 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
   const [rows, setRows] = useState<TransactionRow[]>([]);
   const [total, setTotal] = useState(0);
   const [answered, setAnswered] = useState(0);
-  const [page, setPage] = useState(1);
-  const [hasNext, setHasNext] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -51,6 +53,9 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
   /** The card the reader is on; null means the first one. */
   const [cursorId, setCursorId] = useState<string | null>(null);
   const rowRefs = useRef<Array<HTMLElement | null>>([]);
+  /** Rows answered here: a list request already on its way may still bring them back. */
+  const answeredIds = useRef<Set<string>>(new Set());
+  const [fetching, setFetching] = useState(false);
 
   const found = cursorId ? rows.findIndex(row => row.id === cursorId) : 0;
   const index = found < 0 ? 0 : found;
@@ -71,32 +76,42 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
     };
   }, []);
 
-  // One page at a time: 50 rows is several minutes of reviewing.
+  /**
+   * Answered rows leave the server's list, so "page 2" moves while the reader works. The rows
+   * still held here are the ones that remain in it, so their number is where to read on from.
+   */
+  const fetchFrom = async (held: TransactionRow[], isActive: () => boolean) => {
+    const response = await transactionAPI.getTransactions({
+      reviewed: false,
+      page: Math.floor(held.length / PAGE_SIZE) + 1,
+      limit: PAGE_SIZE,
+    });
+    if (!isActive()) return;
+
+    const received: TransactionRow[] = response.transactions ?? [];
+    const open = received.filter(row => !answeredIds.current.has(row.id));
+    const remaining = (response.pagination?.totalCount ?? received.length) - (received.length - open.length);
+    const known = new Set(held.map(row => row.id));
+    const added = open.filter(row => !known.has(row.id));
+
+    // A row answered while this request ran is already gone from `previous`.
+    setRows(previous => [...previous, ...added.filter(row => !previous.some(seen => seen.id === row.id))]);
+    // Rows answered meanwhile no longer count as held. Guessing high only costs one more request.
+    const stillHeld = held.filter(row => !answeredIds.current.has(row.id)).length;
+    setHasMore(added.length > 0 && remaining > stillHeld + added.length);
+    return remaining;
+  };
+
+  // The first rows, and again after a reload.
   useEffect(() => {
     let active = true;
 
     (async () => {
       try {
-        setError(null);
-        if (page === 1) setLoading(true);
-        const response = await transactionAPI.getTransactions({ reviewed: false, page, limit: PAGE_SIZE });
-        if (!active) return;
-
-        const incoming: TransactionRow[] = response.transactions ?? [];
-        setRows(previous =>
-          page === 1
-            ? incoming
-            : [...previous, ...incoming.filter(row => !previous.some(seen => seen.id === row.id))]
-        );
-        setHasNext(Boolean(response.pagination?.hasNext));
-        if (page === 1) setTotal(response.pagination?.totalCount ?? incoming.length);
+        const remaining = await fetchFrom([], () => active);
+        if (active) setTotal(remaining ?? 0);
       } catch (err: any) {
-        if (!active) return;
-        setError(
-          err.response?.data?.error ||
-            'Could not load the review queue. Check that the server is running, then try again.'
-        );
-        setRows([]);
+        if (active) setError(err.response?.data?.error || LOAD_ERROR);
       } finally {
         if (active) setLoading(false);
       }
@@ -105,13 +120,25 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
     return () => {
       active = false;
     };
-  }, [page]);
+  }, [reloadKey]);
 
-  // The next page arrives while the reader is still a few cards away from the end.
+  // More rows arrive while the reader is still a few cards away from the end.
+  const generation = useRef(0);
   useEffect(() => {
-    if (loading || !hasNext || rows.length === 0) return;
-    if (index >= rows.length - PREFETCH_AT) setPage(currentPage => currentPage + 1);
-  }, [index, rows.length, hasNext, loading]);
+    if (loading || error || !hasMore || fetching) return;
+    if (index < rows.length - PREFETCH_AT) return;
+
+    const started = generation.current;
+    const isActive = () => started === generation.current;
+    setFetching(true);
+    fetchFrom(rows, isActive)
+      .catch((err: any) => {
+        if (isActive()) setError(err.response?.data?.error || LOAD_ERROR);
+      })
+      .finally(() => {
+        if (isActive()) setFetching(false);
+      });
+  });
 
   // Bring the cursor row into view whenever it moves.
   useEffect(() => {
@@ -126,13 +153,17 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
   }, [cursorId, index]);
 
   const reload = useCallback(() => {
+    generation.current += 1;
+    answeredIds.current = new Set();
+    setError(null);
     setRows([]);
     setTotal(0);
     setAnswered(0);
     setCursorId(null);
-    setPage(1);
-    setHasNext(false);
+    setHasMore(false);
+    setFetching(false);
     setLoading(true);
+    setReloadKey(key => key + 1);
   }, []);
 
   /** The row after `at`, or the one before at the very end, so the track never goes blank. */
@@ -151,12 +182,14 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
     try {
       setBusy(true);
       setActionError(null);
+      answeredIds.current.add(row.id);
       await transactionAPI.update(row.id, { reviewed: true });
       setRows(previous => previous.filter(entry => entry.id !== row.id));
       setCursorId(nextAfter(at));
       setAnswered(value => value + 1);
-      if (rows.length === 1) onFinished?.();
+      if (rows.length === 1 && !hasMore) onFinished?.();
     } catch (err: any) {
+      answeredIds.current.delete(row.id);
       setActionError(err.response?.data?.error || 'Could not mark this reviewed. Try again.');
     } finally {
       setBusy(false);
@@ -230,7 +263,7 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
     return `${Math.min(answered + 1, total)} of ${total}`;
   }, [answered, total]);
 
-  if (loading) {
+  if (loading || (rows.length === 0 && hasMore && !error)) {
     return (
       <div className="sheet space-y-4 p-5" aria-busy="true" aria-label="Loading the review queue">
         <Skeleton className="h-6 w-2/5" />
