@@ -115,7 +115,10 @@ describe('Notification settings routes', () => {
       ntfyTopic: null,
       notifyLargeOver: null,
       notifyWeekly: true,
+      notifyLowBalance: null,
+      notifyBills: false,
       serverConfigured: true,
+      serverUrl: null,
     });
   });
 
@@ -188,6 +191,18 @@ describe('Notification settings routes', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.ntfyTopic).toBe('Mazzy_Household-2026');
+  });
+
+  it('saves, clears and validates the low balance amount and the bill switch', async () => {
+    expect((await putSettings({ notifyLowBalance: 200.456, notifyBills: true })).body).toMatchObject({
+      notifyLowBalance: 200.46,
+      notifyBills: true,
+    });
+    for (const body of [{ notifyLowBalance: -1 }, { notifyLowBalance: 'lots' }, { notifyBills: 'yes' }]) {
+      expect((await putSettings(body)).status).toBe(400);
+    }
+    expect((await getSettings()).body).toMatchObject({ notifyLowBalance: 200.46, notifyBills: true });
+    expect((await putSettings({ notifyLowBalance: null })).body.notifyLowBalance).toBeNull();
   });
 
   it('trims a pasted topic', async () => {

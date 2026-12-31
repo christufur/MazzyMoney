@@ -1,12 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { categoryAPI, transactionAPI, type TransactionChanges } from '../../services/api';
+import caughtUpImage from '@/assets/illustrations/caught-up.svg';
+import { EmptyState } from '@/components/shared/EmptyState';
+import { ErrorBanner } from '@/components/shared/ErrorBanner';
 import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { ReviewCard } from './ReviewCard';
-import { LEDGER_GRID, TransactionRowView } from './TransactionRowView';
+import { REVIEW_GRID, TransactionRowView } from './TransactionRowView';
 import { RowToggle } from './RowToggle';
 import { offerRule } from './offerRule';
 import { usePhoneLayout } from './usePhoneLayout';
@@ -16,6 +20,7 @@ import type { TransactionRow } from './transaction';
 const PAGE_SIZE = 50;
 /** Ask for the next page while there are still this many rows ahead. */
 const PREFETCH_AT = 3;
+const REVIEW_UNDO_TOAST_ID = 'review-undo';
 const LOAD_ERROR =
   'Could not load the review queue. Check that the server is running, then try again.';
 
@@ -30,9 +35,6 @@ interface ReviewQueueProps {
  * On a phone each card fills the screen and the track snaps to the next, so
  * "Looks right" is a single tap and swiping either way is free. On a desktop the
  * same queue is the ruled list, moved with J and K and answered with Enter.
- *
- * The queue never guesses a category for you. It puts the one thing that needs a
- * human in front of you, then gets out of the way.
  */
 export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
   const phone = usePhoneLayout();
@@ -47,7 +49,6 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [categories, setCategories] = useState<string[]>([]);
-  const [memoOpen, setMemoOpen] = useState<Set<string>>(new Set());
   const [editingNote, setEditingNote] = useState<string | null>(null);
 
   /** The card the reader is on; null means the first one. */
@@ -140,16 +141,19 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
       });
   });
 
-  // Bring the cursor row into view whenever it moves.
-  useEffect(() => {
-    if (!cursorId) return;
-    const node = rowRefs.current[index];
+  const showRow = (at: number) => {
+    const node = rowRefs.current[at];
     if (!node || typeof node.scrollIntoView !== 'function') return;
     try {
       node.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     } catch {
       // An engine without options support leaves the track where it already is.
     }
+  };
+
+  // Bring the cursor row into view whenever it moves.
+  useEffect(() => {
+    if (cursorId) showRow(index);
   }, [cursorId, index]);
 
   const reload = useCallback(() => {
@@ -170,10 +174,34 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
   const nextAfter = (at: number) => rows[at + 1]?.id ?? rows[at - 1]?.id ?? null;
 
   /** Moves on without saving anything. */
-  const skip = () => {
-    if (!current) return;
-    setCursorId(nextAfter(index));
+  const skip = (row: TransactionRow) => {
+    const next = nextAfter(rows.findIndex(entry => entry.id === row.id));
+    setCursorId(next);
+    // After a swipe the cursor can already be on this row, and then the effect does not run.
+    showRow(rows.findIndex(entry => entry.id === next));
     setAnswered(value => value + 1);
+  };
+
+  const undoConfirm = async (row: TransactionRow, at: number) => {
+    try {
+      await transactionAPI.update(row.id, { reviewed: false });
+      answeredIds.current.delete(row.id);
+      setRows(previous => {
+        if (previous.some(entry => entry.id === row.id)) return previous;
+        const insertAt = Math.min(at, previous.length);
+        const next = [...previous];
+        next.splice(insertAt, 0, { ...row, reviewed: false });
+        return next;
+      });
+      setCursorId(row.id);
+      setAnswered(value => Math.max(0, value - 1));
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Could not undo that. Try again.', {
+        id: REVIEW_UNDO_TOAST_ID,
+        position: phone ? 'top-center' : undefined,
+        style: phone ? { marginTop: '3rem' } : undefined,
+      });
+    }
   };
 
   const confirm = async (row: TransactionRow) => {
@@ -187,6 +215,15 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
       setRows(previous => previous.filter(entry => entry.id !== row.id));
       setCursorId(nextAfter(at));
       setAnswered(value => value + 1);
+      toast(`${displayNameOf(row)} marked reviewed`, {
+        id: REVIEW_UNDO_TOAST_ID,
+        position: phone ? 'top-center' : undefined,
+        style: phone ? { marginTop: '3rem' } : undefined,
+        action: {
+          label: 'Undo',
+          onClick: () => undoConfirm(row, at),
+        },
+      });
       if (rows.length === 1 && !hasMore) onFinished?.();
     } catch (err: any) {
       answeredIds.current.delete(row.id);
@@ -217,17 +254,8 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
   const setNote = (id: string, notes: string) =>
     setRows(previous => previous.map(entry => (entry.id === id ? { ...entry, notes } : entry)));
 
-  const toggleMemo = (id: string) =>
-    setMemoOpen(previous => {
-      const next = new Set(previous);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-
   // J and K move the cursor, Enter answers the row under it. Typing ignores all three.
-  // No dependency array: the handler reads the freshest rows and cursor on every render,
-  // and one listener being swapped per render is cheaper than a stale closure.
+  // No dependency array: the handler reads the freshest rows and cursor on every render.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -262,6 +290,7 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
     if (total === 0) return 'Loading the queue…';
     return `${Math.min(answered + 1, total)} of ${total}`;
   }, [answered, total]);
+  const progressPercent = total > 0 ? Math.min(100, Math.round((Math.min(answered + 1, total) / total) * 100)) : 0;
 
   if (loading || (rows.length === 0 && hasMore && !error)) {
     return (
@@ -269,83 +298,68 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
         <Skeleton className="h-6 w-2/5" />
         <Skeleton className="h-10 w-1/3" />
         <Skeleton className="h-4 w-1/2" />
-        <Skeleton className="h-9 w-full" />
+        <Skeleton className="h-12 w-full" />
       </div>
     );
   }
 
   if (error) {
-    return (
-      <div
-        role="alert"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-terra-tint px-4 py-3 text-sm text-terra"
-      >
-        <span>{error}</span>
-        <Button variant="outline" size="sm" onClick={reload}>
-          Try again
-        </Button>
-      </div>
-    );
+    return <ErrorBanner className="flex" message={error} onAction={reload} />;
   }
 
   if (caughtUp) {
     return (
-      <div className="sheet px-6 py-16 text-center">
-        <p className="text-xl font-semibold text-ink">All caught up.</p>
-        <p className="mx-auto mt-2 max-w-sm text-[15px] text-muted-foreground">
-          Every new transaction has been looked at. The next sync brings more.
-        </p>
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-          <Button asChild>
-            <Link to="/overview">This month</Link>
-          </Button>
-          <Button asChild variant="ghost">
-            <Link to="/transactions">Back to transactions</Link>
-          </Button>
-        </div>
-      </div>
+      <EmptyState
+        className="sheet"
+        image={caughtUpImage}
+        title="All caught up"
+        description="Every transaction is reviewed. New ones appear here after the next sync."
+      >
+        <Button asChild>
+          <Link to="/overview">Go to dashboard</Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link to="/transactions">See transactions</Link>
+        </Button>
+      </EmptyState>
     );
   }
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm tabular-nums text-muted-foreground" aria-live="polite">
-          {progress}
-        </p>
-        <div className="flex items-center gap-3">
-          {!phone && <p className="text-xs text-muted-foreground">J and K move · Enter marks</p>}
-          <Button asChild variant="ghost" size="sm">
-            <Link to="/transactions">Done</Link>
-          </Button>
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-medium tabular-nums text-muted-foreground" aria-live="polite">
+            {progress}
+          </p>
+          {!phone && (
+            <div className="flex items-center gap-3">
+              <p className="text-xs text-muted-foreground">J and K move · Enter marks</p>
+              <Button asChild variant="ghost" size="sm">
+                <Link to="/transactions">Done</Link>
+              </Button>
+            </div>
+          )}
         </div>
+        {phone && <Progress value={progressPercent} className="h-1.5 bg-muted" aria-label="Review progress" />}
       </div>
 
       {actionError && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-terra-tint px-4 py-3 text-sm text-terra"
-        >
-          <span>{actionError}</span>
-          <Button variant="outline" size="sm" onClick={() => setActionError(null)}>
-            Dismiss
-          </Button>
-        </div>
+        <ErrorBanner className="flex" message={actionError} action="Dismiss" onAction={() => setActionError(null)} />
       )}
 
       <div className="sheet overflow-hidden">
-        {/* Desktop keeps the ruled header; on a phone the card names its own fields. */}
         {!phone && (
           <div
             aria-hidden
-            className={cn('hidden items-center gap-4 border-b border-rule px-4 py-2 md:grid', LEDGER_GRID)}
+            className={cn('hidden items-center gap-x-3 border-b border-rule px-4 py-2 md:grid lg:gap-x-4', REVIEW_GRID)}
           >
-            <span className="size-4" />
-            <span className="section-label">Date</span>
-            <span className="section-label">Description</span>
-            <span className="section-label">Account</span>
-            <span className="section-label">Category</span>
-            <span className="section-label text-right">Amount</span>
+            <span />
+            <span className="col-label">Date</span>
+            <span className="col-label">Description</span>
+            <span className="col-label hidden lg:block">Account</span>
+            <span className="col-label">Category</span>
+            <span className="col-label text-right">Amount</span>
             <span />
           </div>
         )}
@@ -354,7 +368,7 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
           role="list"
           aria-label="Transactions to review"
           className={cn(
-            phone ? 'flex snap-x snap-mandatory overflow-x-auto' : 'block'
+            phone ? 'flex w-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain' : 'block'
           )}
         >
           {rows.map((row, rowIndex) => {
@@ -371,25 +385,25 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
                   row={row}
                   categories={categories}
                   busy={busy}
-                  memoOpen={memoOpen.has(row.id)}
-                  onToggleMemo={() => toggleMemo(row.id)}
                   editingNote={editingNote === row.id}
                   onEditingNote={open => setEditingNote(open ? row.id : null)}
                   onCategoryChange={category => changeCategory(row, category)}
                   onNoteChange={notes => setNote(row.id, notes)}
                   onFlag={changes => setFlag(row, changes)}
                   onConfirm={() => confirm(row)}
-                  onSkip={skip}
+                  onSkip={() => skip(row)}
                 />
               );
             }
 
             return (
-              <div key={row.id} ref={attach}>
+              <div className="row-line last:border-b-0" key={row.id} ref={attach}>
                 <TransactionRowView
                   row={row}
                   categories={categories}
+                  showDate
                   active={isCurrent}
+                  onActivate={() => setCursorId(row.id)}
                   onCategoryChange={category => changeCategory(row, category)}
                   onNoteChange={notes => setNote(row.id, notes)}
                   detail={
@@ -404,13 +418,18 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
                         checked={row.hidden}
                         onChange={checked => setFlag(row, { hidden: checked })}
                       />
-                      <Button size="xs" variant="ghost" onClick={skip} disabled={busy}>
+                      <Button size="xs" variant="ghost" onClick={() => skip(row)} disabled={busy}>
                         Skip
                       </Button>
                     </div>
                   }
                   action={
-                    <Button size="sm" onClick={() => confirm(row)} disabled={busy}>
+                    <Button
+                      size="sm"
+                      variant={isCurrent ? 'default' : 'outline'}
+                      onClick={() => confirm(row)}
+                      disabled={busy}
+                    >
                       Looks right
                     </Button>
                   }
@@ -420,8 +439,6 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
           })}
         </div>
       </div>
-
-      {phone && <p className="text-xs text-muted-foreground">Swipe for the next one</p>}
     </div>
   );
 };

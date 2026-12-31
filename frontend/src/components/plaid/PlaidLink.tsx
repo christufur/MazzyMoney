@@ -9,7 +9,7 @@ interface PlaidLinkProps {
   itemId?: string;
   buttonText?: string;
   className?: string;
-  /** Maps to the shadcn Button variants; the primary (default) one is the plain ink button. */
+  /** Maps to the shadcn Button variants; the primary (default) one is the primary action button. */
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost';
   /** Maps to the shadcn Button sizes. */
   size?: 'default' | 'sm' | 'lg';
@@ -77,7 +77,7 @@ export const PlaidLink: React.FC<PlaidLinkProps> = ({
       const response = await plaidAPI.createLinkToken(itemId);
       setLinkToken(response.link_token);
     } catch (err: any) {
-      setError(errorMessageFor(err, 'Failed to initialize bank connection. Try again.'));
+      setError(errorMessageFor(err, 'The bank login did not open. Try again.'));
       console.error('Link token error:', err);
     } finally {
       setLoading(false);
@@ -105,7 +105,7 @@ export const PlaidLink: React.FC<PlaidLinkProps> = ({
         await plaidAPI.exchangePublicToken(publicToken);
         onSuccess();
       } catch (err: any) {
-        setError(errorMessageFor(err, 'Failed to connect bank account.'));
+        setError(errorMessageFor(err, 'The bank was not connected. Try again.'));
         console.error('Token exchange error:', err);
       } finally {
         setExchanging(false);
@@ -142,11 +142,17 @@ export const PlaidLink: React.FC<PlaidLinkProps> = ({
 
   if (error) {
     return (
-      <div className={className}>
-        <p role="alert" className="text-sm text-terra">
-          {error}
-        </p>
-        <Button variant="outline" size="sm" className="mt-2" onClick={requestLinkToken}>
+      <div
+        role="alert"
+        className="flex w-full flex-col gap-2.5 rounded-md bg-negative-tint px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <p className="text-sm leading-snug text-negative">{error}</p>
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full shrink-0 text-ink sm:w-auto"
+          onClick={requestLinkToken}
+        >
           Try again
         </Button>
       </div>

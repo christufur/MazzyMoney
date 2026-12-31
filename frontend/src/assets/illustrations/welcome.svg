@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 520" fill="none">
+  <!-- Calm desk still life: terracotta potted plant, open ledger with entries & rising sage line, tucked envelope, mason coin jar, and ceramic mug. Light from top-left. -->
+
+  <!-- Soft unified ground shadow (shifted gently right for top-left light) -->
+  <ellipse cx="326" cy="452" rx="274" ry="18" fill="#22252b" fill-opacity="0.08"/>
+  <line x1="42" y1="448" x2="602" y2="448" stroke="#c9c4b8" stroke-width="2" stroke-linecap="round" stroke-opacity="0.65"/>
+
+  <!-- Potted houseplant (left, grounded on desk) -->
+  <g>
+    <!-- Back pale-sage leaf -->
+    <path d="M90 332 C76 274, 46 238, 40 188 C70 200, 94 242, 98 328 Z" fill="#dfe8e2" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M90 320 C80 272, 62 236, 50 204" stroke="#4f7a6a" stroke-width="2" stroke-linecap="round" stroke-opacity="0.5"/>
+    <!-- Tall hero sage leaf -->
+    <path d="M98 330 C88 258, 96 190, 120 144 C138 188, 132 260, 108 330 Z" fill="#4f7a6a" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M103 322 C104 264, 108 210, 118 162" stroke="#3d6355" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- Left forward deep-sage leaf -->
+    <path d="M88 334 C64 296, 34 280, 22 250 C52 246, 82 272, 96 330 Z" fill="#3d6355" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Right leaning leaf behind ledger edge -->
+    <path d="M106 332 C120 282, 146 254, 168 230 C156 270, 136 306, 112 334 Z" fill="#4f7a6a" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+
+    <!-- Terracotta pot body -->
+    <path d="M52 350 L138 350 L128 438 C127 444, 122 448, 116 448 L74 448 C68 448, 63 444, 62 438 Z" fill="#a34f2c" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Right-side shade (top-left light) -->
+    <path d="M108 351.5 L136.5 351.5 L126.5 438 C126 443, 121.5 446.5, 116 446.5 L102 446.5 Z" fill="#22252b" fill-opacity="0.12"/>
+    <!-- Cast shadow under pot rim -->
+    <path d="M54 351.5 L136 351.5 L135 359 L55 359 Z" fill="#22252b" fill-opacity="0.12"/>
+    <!-- Pot rim -->
+    <rect x="45" y="330" width="100" height="21" rx="8" fill="#f0d9cd" stroke="#22252b" stroke-width="2.5"/>
+    <path d="M114 331.25 L137 331.25 C140.5 331.25, 143.75 334.5, 143.75 338 L143.75 343 C143.75 346.5, 140.5 349.75, 137 349.75 L114 349.75 Z" fill="#a34f2c" fill-opacity="0.18"/>
+  </g>
+
+  <!-- Tucked envelope peeking cleanly from top of right ledger page (full seal visible above book edge) -->
+  <g transform="translate(298 64) rotate(5)">
+    <rect x="0" y="0" width="132" height="88" rx="10" fill="#f6f4ef" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M4 8 L66 49 L128 8" stroke="#22252b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="66" cy="49" r="9.5" fill="#a34f2c" stroke="#22252b" stroke-width="2.5"/>
+  </g>
+
+  <!-- Open hardcover ledger (hero center) -->
+  <g>
+    <!-- Hardcover board -->
+    <rect x="112" y="142" width="336" height="302" rx="18" fill="#3d6355" stroke="#22252b" stroke-width="2.5"/>
+    <!-- Right-edge cover shade -->
+    <path d="M432 143.5 L438 143.5 C443 143.5, 446.75 147.5, 446.75 152.5 L446.75 434 C446.75 439, 443 442.75, 438 442.75 L432 442.75 Z" fill="#22252b" fill-opacity="0.12"/>
+
+    <!-- Stacked paper page block -->
+    <rect x="122" y="152" width="316" height="280" rx="12" fill="#e4e0d6" stroke="#22252b" stroke-width="2.5"/>
+    <!-- Fine page stack lines along bottom -->
+    <line x1="136" y1="424" x2="272" y2="424" stroke="#c9c4b8" stroke-width="1.5"/>
+    <line x1="288" y1="424" x2="424" y2="424" stroke="#c9c4b8" stroke-width="1.5"/>
+
+    <!-- Left open page -->
+    <path d="M128 152 C128 146, 133 142, 139 142 L264 142 C272 142, 280 147, 280 155 L280 420 C280 414, 272 410, 264 410 L139 410 C133 410, 128 406, 128 400 Z" fill="#ffffff" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Right open page -->
+    <path d="M432 152 C432 146, 427 142, 421 142 L296 142 C288 142, 280 147, 280 155 L280 420 C280 414, 288 410, 296 410 L421 410 C427 410, 432 406, 432 400 Z" fill="#ffffff" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+
+    <!-- Center spine shadow (falls right from top-left light) -->
+    <path d="M280 155 L292 149 L292 410 L280 418 Z" fill="#e4e0d6" fill-opacity="0.5"/>
+    <line x1="280" y1="154" x2="280" y2="419" stroke="#22252b" stroke-width="2.5" stroke-linecap="round"/>
+
+    <!-- Bookmark ribbon tucked at bottom spine, resting cleanly on the desk plane -->
+    <path d="M271 420 L271 447 L280 440 L289 447 L289 420 Z" fill="#a34f2c" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+
+    <!-- Left page: clean ledger rows echoing public/icon.svg -->
+    <rect x="146" y="166" width="58" height="10" rx="5" fill="#dfe8e2"/>
+    <line x1="146" y1="190" x2="262" y2="190" stroke="#e4e0d6" stroke-width="2"/>
+
+    <!-- Row 1 -->
+    <circle cx="153" cy="214" r="6" fill="#4f7a6a"/>
+    <rect x="166" y="209" width="46" height="10" rx="5" fill="#c9c4b8"/>
+    <rect x="226" y="209" width="36" height="10" rx="5" fill="#22252b"/>
+    <line x1="146" y1="234" x2="262" y2="234" stroke="#e4e0d6" stroke-width="1.5"/>
+
+    <!-- Row 2 -->
+    <circle cx="153" cy="258" r="6" fill="#c9c4b8"/>
+    <rect x="166" y="253" width="54" height="10" rx="5" fill="#c9c4b8"/>
+    <rect x="234" y="253" width="28" height="10" rx="5" fill="#22252b"/>
+    <line x1="146" y1="278" x2="262" y2="278" stroke="#e4e0d6" stroke-width="1.5"/>
+
+    <!-- Row 3 -->
+    <circle cx="153" cy="302" r="6" fill="#a34f2c"/>
+    <rect x="166" y="297" width="40" height="10" rx="5" fill="#c9c4b8"/>
+    <rect x="222" y="297" width="40" height="10" rx="5" fill="#22252b"/>
+    <line x1="146" y1="328" x2="262" y2="328" stroke="#e4e0d6" stroke-width="2"/>
+
+    <!-- Total + signature accountant's double sage rule -->
+    <rect x="146" y="346" width="38" height="9" rx="4.5" fill="#c9c4b8"/>
+    <rect x="210" y="343" width="52" height="14" rx="7" fill="#22252b"/>
+    <rect x="190" y="370" width="72" height="5.5" rx="2.75" fill="#4f7a6a"/>
+    <rect x="190" y="381" width="72" height="5.5" rx="2.75" fill="#4f7a6a"/>
+
+    <!-- Right page: calm rising sage line chart -->
+    <rect x="298" y="166" width="66" height="10" rx="5" fill="#c9c4b8"/>
+    <rect x="378" y="166" width="36" height="10" rx="5" fill="#dfe8e2"/>
+
+    <!-- Horizontal grid lines -->
+    <line x1="298" y1="206" x2="414" y2="206" stroke="#e4e0d6" stroke-width="1.5"/>
+    <line x1="298" y1="242" x2="414" y2="242" stroke="#e4e0d6" stroke-width="1.5"/>
+    <line x1="298" y1="278" x2="414" y2="278" stroke="#e4e0d6" stroke-width="1.5"/>
+    <line x1="298" y1="314" x2="414" y2="314" stroke="#e4e0d6" stroke-width="2"/>
+
+    <!-- Flat pale-sage area under rising curve -->
+    <path d="M302 298 C322 292, 332 272, 350 264 C368 256, 380 230, 410 200 L410 314 L302 314 Z" fill="#dfe8e2"/>
+    <!-- Rising sage line -->
+    <path d="M302 298 C322 292, 332 272, 350 264 C368 256, 380 230, 410 200" stroke="#4f7a6a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Data nodes -->
+    <circle cx="302" cy="298" r="4.5" fill="#ffffff" stroke="#3d6355" stroke-width="2.5"/>
+    <circle cx="350" cy="264" r="4.5" fill="#ffffff" stroke="#3d6355" stroke-width="2.5"/>
+    <circle cx="382" cy="234" r="4.5" fill="#ffffff" stroke="#3d6355" stroke-width="2.5"/>
+    <circle cx="410" cy="200" r="5.5" fill="#3d6355" stroke="#ffffff" stroke-width="2"/>
+
+    <!-- Quiet progress bars below chart -->
+    <rect x="298" y="338" width="116" height="12" rx="6" fill="#f6f4ef" stroke="#e4e0d6" stroke-width="1.5"/>
+    <rect x="300" y="340" width="78" height="8" rx="4" fill="#4f7a6a"/>
+    <rect x="298" y="364" width="116" height="12" rx="6" fill="#f6f4ef" stroke="#e4e0d6" stroke-width="1.5"/>
+    <rect x="300" y="366" width="48" height="8" rx="4" fill="#a34f2c"/>
+  </g>
+
+  <!-- Ceramic mug (right, generous breathing room beside jar) -->
+  <g>
+    <!-- Clean closed-loop D-handle -->
+    <path d="M584 370 L595 370 C607 370, 614 378, 614 391 C614 404, 607 412, 595 412 L584 412 L584 402 L594 402 C600 402, 604 397.5, 604 391 C604 384.5, 600 380, 594 380 L584 380 Z" fill="#f6f4ef" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Mug body -->
+    <path d="M524 354 L586 354 L583 432 C582 441, 575 448, 566 448 L544 448 C535 448, 528 441, 527 432 Z" fill="#ffffff" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Sage glaze band -->
+    <path d="M526 392 L584 392 L583 412 L527 412 Z" fill="#dfe8e2"/>
+    <line x1="526" y1="392" x2="584" y2="392" stroke="#4f7a6a" stroke-width="2"/>
+    <line x1="527" y1="412" x2="583" y2="412" stroke="#4f7a6a" stroke-width="2"/>
+    <!-- Right-side shade (top-left light) -->
+    <path d="M564 355.5 L584.5 355.5 L581.5 432 C581 440, 574.5 446.5, 566 446.5 L558 446.5 Z" fill="#22252b" fill-opacity="0.06"/>
+    <!-- Quiet steam -->
+    <path d="M546 340 C542 329, 550 320, 546 309" stroke="#c9c4b8" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M563 340 C559 327, 567 318, 563 305" stroke="#c9c4b8" stroke-width="2.5" stroke-linecap="round"/>
+  </g>
+
+  <!-- Mason jar with coins (foreground right, overlapping ledger corner) -->
+  <g>
+    <!-- Cast shadow onto ledger & desk -->
+    <ellipse cx="462" cy="448" rx="48" ry="7" fill="#22252b" fill-opacity="0.1"/>
+    <!-- Jar body with mason shoulder -->
+    <path d="M426 296 L488 296 L488 308 C500 313, 506 323, 506 336 L506 426 C506 439, 496 448, 483 448 L431 448 C418 448, 408 439, 408 426 L408 336 C408 323, 414 313, 426 308 Z" fill="#ffffff" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Inner warm paper glass tint -->
+    <path d="M414 336 C414 326, 420 319, 429 316 L485 316 C494 319, 500 326, 500 336 L500 426 C500 435, 492 442, 483 442 L431 442 C422 442, 414 435, 414 426 Z" fill="#f6f4ef"/>
+
+    <!-- Stacked coins inside jar (flat coin cylinders + standing coin, no currency symbols) -->
+    <!-- Left stack -->
+    <path d="M419 428 L419 434 C419 437, 427 439, 437 439 C447 439, 455 437, 455 434 L455 428 Z" fill="#c9c4b8" stroke="#22252b" stroke-width="2"/>
+    <ellipse cx="437" cy="428" rx="18" ry="5" fill="#e4e0d6" stroke="#22252b" stroke-width="2"/>
+
+    <path d="M419 418 L419 424 C419 427, 427 429, 437 429 C447 429, 455 427, 455 424 L455 418 Z" fill="#a34f2c" stroke="#22252b" stroke-width="2"/>
+    <ellipse cx="437" cy="418" rx="18" ry="5" fill="#f0d9cd" stroke="#22252b" stroke-width="2"/>
+
+    <path d="M421 408 L421 414 C421 417, 429 419, 439 419 C449 419, 457 417, 457 414 L457 408 Z" fill="#3d6355" stroke="#22252b" stroke-width="2"/>
+    <ellipse cx="439" cy="408" rx="18" ry="5" fill="#dfe8e2" stroke="#22252b" stroke-width="2"/>
+
+    <path d="M418 398 L418 404 C418 407, 426 409, 436 409 C446 409, 454 407, 454 404 L454 398 Z" fill="#a34f2c" stroke="#22252b" stroke-width="2"/>
+    <ellipse cx="436" cy="398" rx="18" ry="5" fill="#f0d9cd" stroke="#22252b" stroke-width="2"/>
+
+    <path d="M420 388 L420 394 C420 397, 428 399, 438 399 C448 399, 456 397, 456 394 L456 388 Z" fill="#4f7a6a" stroke="#22252b" stroke-width="2"/>
+    <ellipse cx="438" cy="388" rx="18" ry="5" fill="#dfe8e2" stroke="#22252b" stroke-width="2"/>
+
+    <!-- Right stack -->
+    <path d="M460 428 L460 434 C460 437, 468 439, 477 439 C486 439, 494 437, 494 434 L494 428 Z" fill="#4f7a6a" stroke="#22252b" stroke-width="2"/>
+    <ellipse cx="477" cy="428" rx="17" ry="5" fill="#dfe8e2" stroke="#22252b" stroke-width="2"/>
+
+    <path d="M460 418 L460 424 C460 427, 468 429, 477 429 C486 429, 494 427, 494 424 L494 418 Z" fill="#c9c4b8" stroke="#22252b" stroke-width="2"/>
+    <ellipse cx="477" cy="418" rx="17" ry="5" fill="#f6f4ef" stroke="#22252b" stroke-width="2"/>
+
+    <path d="M459 408 L459 414 C459 417, 467 419, 476 419 C485 419, 493 417, 493 414 L493 408 Z" fill="#a34f2c" stroke="#22252b" stroke-width="2"/>
+    <ellipse cx="476" cy="408" rx="17" ry="5" fill="#f0d9cd" stroke="#22252b" stroke-width="2"/>
+
+    <!-- Standing coin resting neatly above right stack (clear of left stack) -->
+    <circle cx="478" cy="388" r="14" fill="#f0d9cd" stroke="#22252b" stroke-width="2"/>
+    <circle cx="478" cy="388" r="8.5" stroke="#a34f2c" stroke-width="1.75"/>
+
+    <!-- Left glass reflection highlight -->
+    <rect x="420" y="332" width="6" height="42" rx="3" fill="#ffffff"/>
+    <circle cx="423" cy="382" r="3" fill="#ffffff"/>
+
+    <!-- Right-side subtle glass shade -->
+    <path d="M488 320 C495 323, 500 329, 500 336 L500 426 C500 434, 494 441, 486 442 L486 320 Z" fill="#22252b" fill-opacity="0.06"/>
+
+    <!-- Mason jar lid + neck collar (harmonized with budgets.svg) -->
+    <rect x="422" y="295" width="70" height="8" rx="3" fill="#e4e0d6" stroke="#22252b" stroke-width="2.5"/>
+    <rect x="420" y="280" width="74" height="16" rx="6" fill="#e4e0d6" stroke="#22252b" stroke-width="2.5"/>
+    <line x1="430" y1="288" x2="484" y2="288" stroke="#c9c4b8" stroke-width="2.5" stroke-linecap="round"/>
+
+    <!-- Paper tie-tag hanging from jar neck -->
+    <path d="M426 303 L440 316" stroke="#a34f2c" stroke-width="2" stroke-linecap="round"/>
+    <g transform="translate(436 314) rotate(10)">
+      <rect x="0" y="0" width="28" height="18" rx="4" fill="#ffffff" stroke="#22252b" stroke-width="2"/>
+      <circle cx="5" cy="5" r="1.8" fill="#a34f2c"/>
+      <rect x="9" y="7" width="14" height="3.5" rx="1.75" fill="#4f7a6a"/>
+    </g>
+  </g>
+</svg>

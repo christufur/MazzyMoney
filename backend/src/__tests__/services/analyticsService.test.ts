@@ -1,10 +1,14 @@
 // Transaction dates are stored as UTC midnight, so every bucketing below must run
 // against a non-UTC server timezone to prove the UTC getters are used.
 process.env.TZ = 'America/Denver';
+process.env.JWT_SECRET ??= 'test-secret';
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test';
+import request from 'supertest';
+import jwt from 'jsonwebtoken';
 import { prisma } from '../../lib/prisma';
 import { AnalyticsService } from '../../services/analyticsService';
+import { app } from '../testApp';
 
 const runId = Date.now();
 const userId = `analytics-test-user-${runId}`;
@@ -16,6 +20,7 @@ async function createTransaction(data: {
   amount: number;
   date: Date;
   primaryCategory: string | null;
+  merchantName?: string;
 }) {
   transactionSeq += 1;
   return prisma.transaction.create({
@@ -25,7 +30,7 @@ async function createTransaction(data: {
       userId,
       accountId,
       name: `Transaction ${transactionSeq}`,
-      merchantName: 'Test Merchant',
+      merchantName: data.merchantName ?? 'Test Merchant',
       amount: data.amount,
       date: data.date,
       primaryCategory: data.primaryCategory,
@@ -214,5 +219,70 @@ describe('AnalyticsService transaction date bucketing', () => {
     const insights = await AnalyticsService.getSpendingInsights(userId);
 
     expect(insights.find(insight => insight.category === 'Utilities')).toBeUndefined();
+  });
+
+  it('getDailySpending adds up each day, keeps both ends, and leaves out income, transfers and hidden rows', async () => {
+    const day = (n: number) => new Date(Date.UTC(2025, 2, n));
+    await createTransaction({ amount: 10.1, date: day(1), primaryCategory: 'Groceries' });
+    await createTransaction({ amount: 5.25, date: day(1), primaryCategory: 'Shopping' });
+    await createTransaction({ amount: 7, date: day(31), primaryCategory: 'Groceries' });
+    await createTransaction({ amount: -500, date: day(2), primaryCategory: 'Income' });
+    await createTransaction({ amount: 99, date: new Date(Date.UTC(2025, 3, 1)), primaryCategory: 'Groceries' });
+    const transfer = await createTransaction({ amount: 300, date: day(3), primaryCategory: 'Transfer' });
+    const hidden = await createTransaction({ amount: 40, date: day(4), primaryCategory: 'Shopping' });
+    await prisma.transaction.update({ where: { id: transfer.id }, data: { isTransfer: true } });
+    await prisma.transaction.update({ where: { id: hidden.id }, data: { hidden: true } });
+
+    expect(await AnalyticsService.getDailySpending(userId, day(1), day(31))).toEqual([
+      { date: '2025-03-01', amount: 15.35 },
+      { date: '2025-03-31', amount: 7 },
+    ]);
+  });
+
+  it('getTopMerchants includes both end days, excludes outside days, and keeps all time without a range', async () => {
+    const day = (year: number, monthIndex: number, n: number) => new Date(Date.UTC(year, monthIndex, n));
+    await createTransaction({ amount: 500, date: day(2025, 1, 28), primaryCategory: 'Shopping', merchantName: 'Before Co' });
+    await createTransaction({ amount: 30, date: day(2025, 2, 1), primaryCategory: 'Groceries', merchantName: 'Start Mart' });
+    await createTransaction({ amount: 20, date: day(2025, 2, 15), primaryCategory: 'Groceries', merchantName: 'Start Mart' });
+    await createTransaction({ amount: 15, date: day(2025, 2, 15), primaryCategory: 'Dining', merchantName: 'End Cafe' });
+    await createTransaction({ amount: 45, date: day(2025, 2, 31), primaryCategory: 'Dining', merchantName: 'End Cafe' });
+    await createTransaction({ amount: 400, date: day(2025, 3, 1), primaryCategory: 'Travel', merchantName: 'After Air' });
+
+    const inRange = await AnalyticsService.getTopMerchants(userId, 10, day(2025, 2, 1), day(2025, 2, 31));
+    expect(inRange.map((m) => ({ name: m.name, totalSpent: m.totalSpent, transactionCount: m.transactionCount }))).toEqual([
+      { name: 'End Cafe', totalSpent: 60, transactionCount: 2 },
+      { name: 'Start Mart', totalSpent: 50, transactionCount: 2 },
+    ]);
+
+    const allTime = await AnalyticsService.getTopMerchants(userId, 10);
+    expect(allTime.map((m) => ({ name: m.name, totalSpent: m.totalSpent }))).toEqual([
+      { name: 'Before Co', totalSpent: 500 },
+      { name: 'After Air', totalSpent: 400 },
+      { name: 'End Cafe', totalSpent: 60 },
+      { name: 'Start Mart', totalSpent: 50 },
+    ]);
+
+    const auth = `Bearer ${jwt.sign({ userId }, process.env.JWT_SECRET!)}`;
+    const filtered = await request(app)
+      .get('/api/analytics/merchants?dateFrom=2025-03-01&dateTo=2025-03-31')
+      .set('Authorization', auth);
+    expect(filtered.status).toBe(200);
+    expect(filtered.body.merchants.map((m: any) => m.name)).toEqual(['End Cafe', 'Start Mart']);
+
+    const unbounded = await request(app)
+      .get('/api/analytics/merchants')
+      .set('Authorization', auth);
+    expect(unbounded.status).toBe(200);
+    expect(unbounded.body.merchants.map((m: any) => m.name)).toEqual(['Before Co', 'After Air', 'End Cafe', 'Start Mart']);
+
+    const badDate = await request(app)
+      .get('/api/analytics/merchants?dateFrom=not-a-date&dateTo=2025-03-31')
+      .set('Authorization', auth);
+    expect(badDate.status).toBe(400);
+
+    const rolloverDate = await request(app)
+      .get('/api/analytics/merchants?dateFrom=2025-02-30')
+      .set('Authorization', auth);
+    expect(rolloverDate.status).toBe(400);
   });
 });

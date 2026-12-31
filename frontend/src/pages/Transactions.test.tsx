@@ -189,18 +189,18 @@ describe('Transactions page', () => {
     expect(await screen.findByText('Whole Foods')).toBeInTheDocument();
     expect(screen.getByText('Corner Shop')).toBeInTheDocument();
 
-    // The raw bank memo is folded away until the row is expanded.
-    expect(screen.queryByText('WHOLEFDS MKT 123')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Bank memo for Whole Foods' }));
-    expect(await screen.findByText('WHOLEFDS MKT 123')).toBeInTheDocument();
+    // The bank memo sits on one muted second line with full text in its title attribute.
+    const memo = screen.getByText('WHOLEFDS MKT 123');
+    expect(memo).toHaveAttribute('title', 'WHOLEFDS MKT 123');
+    expect(screen.queryByRole('button', { name: 'Bank memo for Whole Foods' })).not.toBeInTheDocument();
 
     // Account name and mask on each row.
     expect(screen.getAllByText('Everyday Checking ••4321').length).toBeGreaterThanOrEqual(2);
 
-    // Money out is ink with a minus; money in is sage with a plus.
-    const list = screen.getByRole('list', { name: 'Transactions' });
+    // Money out is ink with a minus; money in is positive with a plus.
+    const list = screen.getByRole('group', { name: 'Transactions' });
     expect(within(list).getAllByText('−$12.50')[0]).toHaveClass('text-ink');
-    expect(within(list).getAllByText('+$100.00')[0]).toHaveClass('text-sage-ink');
+    expect(within(list).getAllByText('+$100.00')[0]).toHaveClass('text-positive-ink');
 
     // The three figures come from the API's summary, not from the visible rows.
     const summary = screen.getByRole('group', { name: 'Summary' });
@@ -246,6 +246,48 @@ describe('Transactions page', () => {
     expect(mask.className).not.toContain('truncate');
   });
 
+  it('drops the Account column on a page that names the account', async () => {
+    renderPage('/transactions?account=account-1');
+
+    await screen.findByText('Whole Foods');
+    const list = screen.getByRole('group', { name: 'Transactions' });
+    expect(within(list).queryByText('Everyday Checking ••4321')).not.toBeInTheDocument();
+  });
+
+  it('shows account digits on a phone row only when two accounts share a name', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as any;
+    const on = (id: string, name: string, mask: string) => ({
+      account: { id, name, mask, type: 'credit', subtype: 'credit card' },
+    });
+
+    try {
+      getTransactions.mockResolvedValue(
+        pageResponse({
+          transactions: [
+            row('a', on('c1', 'Rewards Card', '1111')),
+            row('b', on('c2', 'Rewards Card', '2222')),
+            row('c', on('s1', 'Savings', '3333')),
+          ],
+        }) as any
+      );
+      renderPage();
+
+      expect(await screen.findByText('••1111')).toBeInTheDocument();
+      expect(screen.getByText('••2222')).toBeInTheDocument();
+      expect(screen.queryByText('••3333')).not.toBeInTheDocument();
+      // A screen reader still hears the full account.
+      expect(screen.getByText('Savings ••3333')).toHaveClass('sr-only');
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
   it('shows Pending, and only repeats Transfer when the category does not already say it', async () => {
     getTransactions.mockResolvedValue(
       pageResponse({
@@ -258,7 +300,7 @@ describe('Transactions page', () => {
 
     renderPage();
 
-    const list = await screen.findByRole('list', { name: 'Transactions' });
+    const list = await screen.findByRole('group', { name: 'Transactions' });
     const [pendingRow, transferRow] = within(list).getAllByRole('listitem');
 
     expect(within(pendingRow).getByText('Pending')).toBeInTheDocument();
@@ -457,16 +499,52 @@ describe('Transactions page', () => {
   it('shows the empty state when nothing matches and an inline error when the request fails', async () => {
     getTransactions.mockResolvedValue(emptyPage() as any);
 
-    const { unmount } = renderPage();
-    expect(await screen.findByText('No transactions match these filters.')).toBeInTheDocument();
+    const { unmount } = renderPage('/transactions?search=zzz');
+    expect(await screen.findByText('No transactions match')).toBeInTheDocument();
     unmount();
 
     getTransactions.mockRejectedValue({ response: { data: { error: 'Nope' } } });
-    renderPage();
+    renderPage('/transactions?search=zzz');
 
     expect(await screen.findByText('Nope')).toBeInTheDocument();
-    expect(screen.queryByText('No transactions match these filters.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No transactions match')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('opens one account as its own page: name, balance, and a way back', async () => {
+    getAccounts.mockResolvedValue({
+      accounts: [
+        {
+          id: 'account-1',
+          name: 'Everyday Checking',
+          mask: '4321',
+          type: 'depository',
+          institutionName: 'First Bank',
+          balances: { current: 900, available: 850 },
+          lastSyncAt: new Date().toISOString(),
+          needsLogin: false,
+        },
+      ],
+    } as any);
+    renderPage('/transactions?account=account-1');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Everyday Checking' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Everyday Checking balance' })).toHaveTextContent('$850.00 available');
+    expect(screen.getByRole('link', { name: 'Back to accounts' })).toHaveAttribute('href', '/net-worth');
+    expect(getTransactions.mock.calls.at(-1)![0]).toMatchObject({ accountId: 'account-1' });
+  });
+
+  it('drops the search and filters from the no-match state', async () => {
+    getTransactions.mockResolvedValue(emptyPage() as any);
+    renderPage('/transactions?search=zzz&category=Groceries');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+
+    // This household has accounts, so the default period is what hides the rows.
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all dates' }));
+    await waitFor(() => expect(getTransactions.mock.calls.at(-1)![0]?.dateFrom).toBeUndefined());
+    expect(getTransactions.mock.calls.at(-1)![0]).not.toMatchObject({ search: 'zzz' });
+    expect(getTransactions.mock.calls.at(-1)![0]?.category).toBeUndefined();
   });
 
   it('loads the category list once for the filter and the row selectors', async () => {
@@ -586,7 +664,7 @@ describe('Review mode', () => {
       });
     }
 
-    expect(await screen.findByText('All caught up.')).toBeInTheDocument();
+    expect(await screen.findByText('All caught up')).toBeInTheDocument();
     expect(new Set(answered).size).toBe(120);
     expect(open).toHaveLength(0);
   });
@@ -596,10 +674,10 @@ describe('Review mode', () => {
 
     renderPage('/transactions?review=1');
 
-    expect(await screen.findByText('All caught up.')).toBeInTheDocument();
-    // The queue's own way back to the month, named so the tab bar link cannot match it.
-    const caughtUp = screen.getByText('All caught up.').closest('.sheet') as HTMLElement;
-    expect(within(caughtUp).getByRole('link', { name: 'This month' })).toHaveAttribute(
+    expect(await screen.findByText('All caught up')).toBeInTheDocument();
+    // The queue's own way back to the dashboard.
+    const caughtUp = screen.getByText('All caught up').closest('.sheet') as HTMLElement;
+    expect(within(caughtUp).getByRole('link', { name: 'Go to dashboard' })).toHaveAttribute(
       'href',
       '/overview'
     );
@@ -623,6 +701,37 @@ describe('Review mode', () => {
 
     fireEvent.keyDown(window, { key: 'Enter' });
     await waitFor(() => expect(updateTransaction).toHaveBeenCalledWith('rv-1', { reviewed: true }));
+  });
+
+  it('reviews a row that is not active, without opening it on focus', async () => {
+    getTransactions.mockResolvedValue(reviewPage() as any);
+
+    renderPage('/transactions?review=1');
+    await screen.findByText('Blue Bottle');
+
+    const list = screen.getByRole('list', { name: 'Transactions to review' });
+    const second = within(list).getAllByRole('listitem')[1];
+    const confirm = within(second).getByRole('button', { name: 'Looks right' });
+    expect(confirm).toHaveAttribute('data-variant', 'outline');
+
+    // A layout change on focus would move the button out from under the pointer.
+    fireEvent.focus(confirm);
+    expect(within(second).queryByRole('switch')).not.toBeInTheDocument();
+
+    fireEvent.click(confirm);
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledWith('rv-2', { reviewed: true }));
+  });
+
+  it('makes a row active when its row space is clicked', async () => {
+    getTransactions.mockResolvedValue(reviewPage() as any);
+
+    renderPage('/transactions?review=1');
+    fireEvent.click(await screen.findByText('Shell'));
+
+    const list = screen.getByRole('list', { name: 'Transactions to review' });
+    const second = within(list).getAllByRole('listitem')[1];
+    expect(second).toHaveAttribute('aria-current', 'true');
+    expect(within(second).getByRole('switch', { name: 'Transfer' })).toBeInTheDocument();
   });
 
   it('saves the transfer and hide switches from the card', async () => {
@@ -670,8 +779,254 @@ describe('Review mode', () => {
       expect(cards[0].className).toContain('w-full');
       expect(within(cards[0]).getByRole('button', { name: 'Looks right' })).toBeInTheDocument();
       expect(within(cards[0]).getByRole('button', { name: 'Skip' })).toBeInTheDocument();
+
+      // A swipe does not move the cursor: Skip goes on from the card it is on, not from the cursor.
+      fireEvent.click(within(cards[0]).getByRole('button', { name: 'Skip' }));
+      const scrolled = vi.fn();
+      cards.forEach((card, at) => (card.scrollIntoView = () => scrolled(at)));
+      fireEvent.click(within(cards[0]).getByRole('button', { name: 'Skip' }));
+      expect(scrolled).toHaveBeenLastCalledWith(1);
+      fireEvent.click(within(cards[1]).getByRole('button', { name: 'Skip' }));
+      expect(scrolled).toHaveBeenLastCalledWith(0);
     } finally {
       window.matchMedia = original;
     }
+  });
+});
+
+describe('Day grouping and phone layout', () => {
+  const withPhoneViewport = async (run: () => Promise<void>) => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as any;
+    try {
+      await run();
+    } finally {
+      window.matchMedia = original;
+    }
+  };
+
+  it('groups rows by day with Today, Yesterday, weekday dates, and prior years', async () => {
+    const now = new Date();
+    const todayIso = now.toISOString();
+    const yesterday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1, 12));
+    const priorYear = new Date(Date.UTC(now.getUTCFullYear() - 1, 11, 14, 12));
+    const priorYearLabel = priorYear.toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+
+    getTransactions.mockResolvedValue(
+      pageResponse({
+        transactions: [
+          row('d-1', { merchantDisplay: 'Morning Coffee', date: todayIso }),
+          row('d-2', { merchantDisplay: 'Lunch Spot', date: todayIso }),
+          row('d-3', { merchantDisplay: 'Yesterday Market', date: yesterday.toISOString() }),
+          row('d-4', { merchantDisplay: 'Old Bookshop', date: priorYear.toISOString() }),
+        ],
+      }) as any
+    );
+
+    renderPage();
+
+    const list = await screen.findByRole('group', { name: 'Transactions' });
+    const todayGroup = within(list).getByRole('list', { name: 'Today' });
+    expect(within(todayGroup).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(todayGroup).getByText('Morning Coffee')).toBeInTheDocument();
+    expect(within(todayGroup).getByText('Lunch Spot')).toBeInTheDocument();
+
+    const yesterdayGroup = within(list).getByRole('list', { name: 'Yesterday' });
+    expect(within(yesterdayGroup).getAllByRole('listitem')).toHaveLength(1);
+
+    const priorGroup = within(list).getByRole('list', { name: priorYearLabel });
+    expect(within(priorGroup).getByText('Old Bookshop')).toBeInTheDocument();
+  });
+
+  it('opens the detail sheet from a phone row and marks it reviewed', async () => {
+    await withPhoneViewport(async () => {
+      renderPage();
+
+      await screen.findByText('Whole Foods');
+      const list = screen.getByRole('group', { name: 'Transactions' });
+      const items = within(list).getAllByRole('listitem');
+      // Whole row is one button on a phone.
+      fireEvent.click(within(items[0]).getByRole('button'));
+
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText('WHOLEFDS MKT 123')).toBeInTheDocument();
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Mark as reviewed' }));
+
+      await waitFor(() => expect(updateTransaction).toHaveBeenCalledWith('tx-1', { reviewed: true }));
+      expect(await within(dialog).findByRole('button', { name: 'Mark as not reviewed' })).toBeInTheDocument();
+    });
+  });
+
+  it('counts active filters on a phone without counting the default 90-day range', { timeout: 20000 }, async () => {
+    await withPhoneViewport(async () => {
+      renderPage();
+
+      await screen.findByText('Whole Foods');
+      // Default 90-day date range is not counted as an active filter.
+      const filtersButton = screen.getByRole('button', { name: 'Filters' });
+      fireEvent.click(filtersButton);
+
+      await screen.findByRole('dialog');
+      await chooseOption('Category', 'Travel');
+      await chooseOption('Type', 'Income');
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Show 120 transactions' }));
+
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Filters 2 active' })).toBeInTheDocument()
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Filters 2 active' }));
+      await screen.findByRole('dialog');
+      fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Show 120 transactions' }));
+
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument()
+      );
+    });
+  });
+
+  it('reads category and custom from/to dates from the URL, shows the period label, and updates on preset change', { timeout: 20000 }, async () => {
+    renderPage('/transactions?category=Travel&from=2026-12-01&to=2026-12-31');
+
+    await screen.findByText('Whole Foods');
+
+    expect(getTransactions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category: 'Travel',
+        dateFrom: '2026-12-01',
+        dateTo: '2026-12-31',
+        page: 1,
+        limit: 50,
+      })
+    );
+
+    // Summary card and Date range select both show the custom range label.
+    const summary = screen.getByRole('group', { name: 'Summary' });
+    expect(within(summary).getByText('Dec 1 to Dec 31')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Date range' })).toHaveTextContent('Dec 1 to Dec 31');
+
+    // Choosing a preset replaces the custom range and removes dateTo.
+    await chooseOption('Date range', 'All time');
+    await waitFor(() => {
+      const last = getTransactions.mock.calls.at(-1)?.[0] as any;
+      expect(last).not.toHaveProperty('dateFrom');
+      expect(last).not.toHaveProperty('dateTo');
+      expect(last).toEqual(expect.objectContaining({ category: 'Travel', page: 1 }));
+    });
+    expect(within(summary).getByText('All time')).toBeInTheDocument();
+  });
+
+  it('keeps URL page and search on mount and ignores invalid URL filter values', async () => {
+    renderPage('/transactions?page=2&search=coffee&range=bogus&type=weird&from=2026-02-30');
+
+    await screen.findByText('Whole Foods');
+
+    // Wait past the 300ms debounce to confirm mount never resets page to 1.
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 350));
+    });
+
+    expect(getTransactions).toHaveBeenCalledTimes(1);
+    expect(getTransactions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        page: 2,
+        search: 'coffee',
+        limit: 50,
+      })
+    );
+    const call = getTransactions.mock.calls[0][0] as any;
+    expect(call).not.toHaveProperty('type');
+    expect(call).not.toHaveProperty('dateTo');
+    // Falls back to the default 90-day period label when invalid values are ignored.
+    const summary = screen.getByRole('group', { name: 'Summary' });
+    expect(within(summary).getByText('Last 90 days')).toBeInTheDocument();
+  });
+
+  it('restores a card in review mode when Undo is pressed and handles failed Undo', async () => {
+    getTransactions.mockResolvedValue(
+      pageResponse({
+        transactions: [
+          row('rv-1', { merchantDisplay: 'Blue Bottle', amount: 6.75, primaryCategory: 'Coffee' }),
+          row('rv-2', { merchantDisplay: 'Shell', amount: 48.2, primaryCategory: 'Gas' }),
+        ],
+        pagination: { currentPage: 1, totalPages: 1, totalCount: 2, hasNext: false, hasPrev: false },
+      }) as any
+    );
+
+    renderPage('/transactions?review=1');
+
+    await screen.findByText('Blue Bottle');
+    const list = screen.getByRole('list', { name: 'Transactions to review' });
+    fireEvent.click(within(list).getAllByRole('button', { name: 'Looks right' })[0]);
+
+    await waitFor(() => expect(within(list).queryByText('Blue Bottle')).not.toBeInTheDocument());
+    expect(screen.getByText('2 of 2')).toBeInTheDocument();
+
+    const [message, options] = toastMock.mock.calls.at(-1)!;
+    expect(message).toBe('Blue Bottle marked reviewed');
+    expect(options.id).toBe('review-undo');
+
+    // Undo sets reviewed back to false and puts Blue Bottle back as the current card.
+    await act(async () => {
+      await options.action.onClick();
+    });
+
+    expect(updateTransaction).toHaveBeenCalledWith('rv-1', { reviewed: false });
+    expect(await within(list).findByText('Blue Bottle')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2')).toBeInTheDocument();
+    expect(within(list).getAllByRole('listitem')[0]).toHaveAttribute('aria-current', 'true');
+
+    // Confirm again, then fail Undo: shows error toast and leaves the queue unchanged.
+    fireEvent.click(within(list).getAllByRole('button', { name: 'Looks right' })[0]);
+    await waitFor(() => expect(within(list).queryByText('Blue Bottle')).not.toBeInTheDocument());
+    const [, secondOptions] = toastMock.mock.calls.at(-1)!;
+    updateTransaction.mockRejectedValueOnce({ response: { data: { error: 'Undo failed' } } });
+
+    await act(async () => {
+      await secondOptions.action.onClick();
+    });
+
+    expect(toastMock.error).toHaveBeenCalledWith('Undo failed', expect.objectContaining({ id: 'review-undo' }));
+    expect(within(list).queryByText('Blue Bottle')).not.toBeInTheDocument();
+    expect(screen.getByText('2 of 2')).toBeInTheDocument();
+  });
+
+  it('writes guide words oldest-first and opens desktop detail on row click', async () => {
+    getTransactions.mockResolvedValue(
+      pageResponse({
+        transactions: [
+          row('r-1', { merchantDisplay: 'Chipotle', name: 'POS 30', date: '2026-12-30T12:00:00.000Z' }),
+          row('r-2', { merchantDisplay: 'Kroger', date: '2026-11-24T12:00:00.000Z' }),
+        ],
+      }) as any
+    );
+
+    renderPage();
+
+    await screen.findByText('Chipotle');
+    expect(screen.getByText('Nov 24 – Dec 30 · page 1 of 3')).toBeInTheDocument();
+
+    // Clicking the merchant name opens the detail sheet on desktop.
+    fireEvent.click(screen.getByText('Chipotle'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('POS 30')).toBeInTheDocument();
   });
 });

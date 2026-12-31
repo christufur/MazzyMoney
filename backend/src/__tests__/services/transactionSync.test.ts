@@ -24,11 +24,17 @@ const accountsGet = mock(
     data: { accounts: [checkingAccount(), savingsAccount()] },
   })
 );
+const institutionsGetById = mock(
+  async (_args: any): Promise<{ data: { institution: { name: string; logo?: string | null } } }> => ({
+    data: { institution: { name: 'Test Bank', logo: null } },
+  })
+);
 
 mock.module('../../lib/plaid', () => ({
   plaidClient: {
     transactionsSync,
     accountsGet,
+    institutionsGetById,
   },
   ITEM_LIMIT: 10,
   plaidErrorCode: (err: any) => err?.response?.data?.error_code,
@@ -119,6 +125,7 @@ function queuedPages(pages: Array<{ added?: any[]; modified?: any[]; removed?: a
 
 const cleanup = async () => {
   const userIds = [USER_ID, OTHER_USER_ID];
+  await prisma.merchantLogo.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.transaction.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.balanceSnapshot.deleteMany({ where: { account: { userId: { in: userIds } } } });
   await prisma.rule.deleteMany({ where: { userId: { in: userIds } } });
@@ -197,6 +204,10 @@ describe('TransactionSyncService', () => {
     accountsGet.mockReset();
     accountsGet.mockImplementation(async (_args: any) => ({
       data: { accounts: [checkingAccount(), savingsAccount()] },
+    }));
+    institutionsGetById.mockReset();
+    institutionsGetById.mockImplementation(async (_args: any) => ({
+      data: { institution: { name: 'Test Bank', logo: null } },
     }));
     await createItem();
   });
@@ -845,6 +856,29 @@ describe('TransactionSyncService', () => {
     expect(accountsGet).toHaveBeenCalledTimes(1);
   });
 
+  it('finds repeating bills right after a sync, not only at night', async () => {
+    const { id: accountId } = await prisma.account.create({
+      data: { userId: USER_ID, name: 'Cash', type: 'depository', subtype: 'cash', isManual: true, currentBalance: 0 },
+    });
+    await prisma.transaction.createMany({
+      data: [5, 35, 65, 95].map((daysAgo) => ({
+        userId: USER_ID,
+        accountId,
+        name: 'NETFLIX.COM',
+        merchantName: 'Netflix',
+        amount: 17.99,
+        date: new Date(new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10)),
+        categories: [],
+        primaryCategory: 'Entertainment',
+      })),
+    });
+
+    await TransactionSyncService.syncUser(USER_ID);
+
+    const series = await prisma.recurringSeries.findMany({ where: { userId: USER_ID } });
+    expect(series.map((row) => row.displayName)).toEqual(['Netflix']);
+  });
+
   it('does not touch another user\'s account when the Plaid account id collides', async () => {
     // Another user somehow owns a row with the same plaid account id.
     const foreignItem = await prisma.plaidItem.create({
@@ -874,5 +908,167 @@ describe('TransactionSyncService', () => {
     const untouched = await prisma.account.findUnique({ where: { id: foreignAccount.id } });
     expect(untouched!.userId).toBe(OTHER_USER_ID);
     expect(untouched!.name).toBe('Not yours');
+  });
+
+  it('stores https merchant logos from added and modified transactions and ignores non-https URLs', async () => {
+    queuedPages([
+      {
+        added: [
+          plaidTransaction({
+            transaction_id: `sync-logo-1-${stamp}`,
+            merchant_name: 'Netflix',
+            logo_url: 'https://plaid-merchant-logos.plaid.com/netflix.png',
+          }),
+          plaidTransaction({
+            transaction_id: `sync-logo-http-${stamp}`,
+            merchant_name: 'Insecure Shop',
+            logo_url: 'http://example.com/logo.png',
+          }),
+          plaidTransaction({
+            transaction_id: `sync-logo-js-${stamp}`,
+            merchant_name: 'Bad Scheme',
+            logo_url: 'javascript:alert(1)',
+          }),
+          plaidTransaction({
+            transaction_id: `sync-logo-noname-${stamp}`,
+            merchant_name: null,
+            logo_url: 'https://example.com/orphan.png',
+          }),
+        ],
+        modified: [
+          plaidTransaction({
+            transaction_id: `sync-logo-2-${stamp}`,
+            merchant_name: 'Spotify',
+            logo_url: 'https://plaid-merchant-logos.plaid.com/spotify.png',
+          }),
+        ],
+        next: 'cursor-logos-1',
+      },
+    ]);
+
+    const result = await TransactionSyncService.syncItem(ITEM_ID);
+    expect(result).toEqual({ success: true, added: 4, modified: 1, removed: 0 });
+
+    const logos = await prisma.merchantLogo.findMany({
+      where: { userId: USER_ID },
+      orderBy: { name: 'asc' },
+    });
+    expect(logos).toEqual([
+      { userId: USER_ID, name: 'Netflix', url: 'https://plaid-merchant-logos.plaid.com/netflix.png' },
+      { userId: USER_ID, name: 'Spotify', url: 'https://plaid-merchant-logos.plaid.com/spotify.png' },
+    ]);
+
+    // A later sync with a newer https URL updates the stored URL.
+    queuedPages([
+      {
+        modified: [
+          plaidTransaction({
+            transaction_id: `sync-logo-1-${stamp}`,
+            merchant_name: 'Netflix',
+            logo_url: 'https://plaid-merchant-logos.plaid.com/netflix-v2.png',
+          }),
+        ],
+        next: 'cursor-logos-2',
+      },
+    ]);
+    await TransactionSyncService.syncItem(ITEM_ID);
+
+    const updated = await prisma.merchantLogo.findUnique({
+      where: { userId_name: { userId: USER_ID, name: 'Netflix' } },
+    });
+    expect(updated!.url).toBe('https://plaid-merchant-logos.plaid.com/netflix-v2.png');
+  });
+
+  it('backfills institutionLogo once for Plaid items, stores empty string when absent, and skips non-Plaid ids', async () => {
+    await prisma.plaidItem.update({
+      where: { id: ITEM_ID },
+      data: { institutionId: `ins_logo_${stamp}`, institutionLogo: null },
+    });
+    institutionsGetById.mockImplementationOnce(async () => ({
+      data: { institution: { name: 'Test Bank', logo: 'iVBORw0KGgoAAAANSUhEUg==' } },
+    }));
+
+    queuedPages([{ next: 'cursor-inst-1' }]);
+    const first = await TransactionSyncService.syncItem(ITEM_ID);
+    expect(first).toEqual({ success: true, added: 0, modified: 0, removed: 0 });
+    expect(institutionsGetById).toHaveBeenCalledTimes(1);
+    expect(institutionsGetById.mock.calls[0][0]).toEqual({
+      institution_id: `ins_logo_${stamp}`,
+      country_codes: ['US'],
+      options: { include_optional_metadata: true },
+    });
+
+    const afterFirst = await prisma.plaidItem.findUnique({ where: { id: ITEM_ID } });
+    expect(afterFirst!.institutionLogo).toBe('iVBORw0KGgoAAAANSUhEUg==');
+
+    // Second sync does not ask Plaid again now that institutionLogo is populated.
+    queuedPages([{ next: 'cursor-inst-2' }]);
+    await TransactionSyncService.syncItem(ITEM_ID);
+    expect(institutionsGetById).toHaveBeenCalledTimes(1);
+
+    // When Plaid returns no logo, '' is stored so it is not asked again.
+    await prisma.plaidItem.update({ where: { id: ITEM_ID }, data: { institutionLogo: null } });
+    institutionsGetById.mockImplementationOnce(async () => ({
+      data: { institution: { name: 'Test Bank', logo: null } },
+    }));
+    queuedPages([{ next: 'cursor-inst-3' }]);
+    await TransactionSyncService.syncItem(ITEM_ID);
+
+    const afterNone = await prisma.plaidItem.findUnique({ where: { id: ITEM_ID } });
+    expect(afterNone!.institutionLogo).toBe('');
+    expect(institutionsGetById).toHaveBeenCalledTimes(2);
+
+    queuedPages([{ next: 'cursor-inst-4' }]);
+    await TransactionSyncService.syncItem(ITEM_ID);
+    expect(institutionsGetById).toHaveBeenCalledTimes(2);
+
+    // Non-Plaid institution ids (e.g. legacy 'unknown' or synthetic) are never asked.
+    await prisma.plaidItem.update({
+      where: { id: ITEM_ID },
+      data: { institutionId: 'unknown', institutionLogo: null },
+    });
+    queuedPages([{ next: 'cursor-inst-5' }]);
+    await TransactionSyncService.syncItem(ITEM_ID);
+    expect(institutionsGetById).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the sync succeeding and saves the cursor even if logo storage or institution lookup fails', async () => {
+    await prisma.plaidItem.update({
+      where: { id: ITEM_ID },
+      data: { institutionId: `ins_fail_${stamp}`, institutionLogo: null },
+    });
+    institutionsGetById.mockImplementationOnce(async () => {
+      throw { response: { data: { error_code: 'INSTITUTION_NOT_FOUND' } } };
+    });
+
+    const originalExecuteRaw = prisma.$executeRaw;
+    (prisma as any).$executeRaw = async () => {
+      throw new Error('simulated merchant_logos write failure');
+    };
+
+    try {
+      queuedPages([
+        {
+          added: [
+            plaidTransaction({
+              transaction_id: `sync-logo-err-${stamp}`,
+              merchant_name: 'Target',
+              logo_url: 'https://plaid-merchant-logos.plaid.com/target.png',
+            }),
+          ],
+          next: 'cursor-survived',
+        },
+      ]);
+
+      const result = await TransactionSyncService.syncItem(ITEM_ID);
+      expect(result).toEqual({ success: true, added: 1, modified: 0, removed: 0 });
+
+      const item = await prisma.plaidItem.findUnique({ where: { id: ITEM_ID } });
+      expect(item!.cursor).toBe('cursor-survived');
+      expect(item!.status).toBe('ACTIVE');
+      expect(item!.institutionLogo).toBeNull();
+    } finally {
+      (prisma as any).$executeRaw = originalExecuteRaw;
+    }
   });
 });
