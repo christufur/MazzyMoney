@@ -270,7 +270,11 @@ export class RuleService {
     // An explicit category belongs to the rule from now on. A transfer rule with no category of
     // its own uses "Transfer", the same label the categorizer gives a new transfer.
     const category: TransactionUpdate = rule.setCategory !== null
-      ? { primaryCategory: rule.setCategory, categorySource: 'RULE' }
+      ? {
+          primaryCategory: rule.setCategory,
+          categorySource: 'RULE',
+          ...(rule.setCategory === 'Transfer' && rule.setTransfer === null ? { isTransfer: true } : {}),
+        }
       : rule.setTransfer === true
         ? { primaryCategory: 'Transfer' }
         : {};

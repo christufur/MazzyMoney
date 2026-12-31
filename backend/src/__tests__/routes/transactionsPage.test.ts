@@ -239,6 +239,24 @@ describe('PUT /api/transactions/bulk', () => {
     }
   });
 
+  it('takes a row filed under Transfer out of income, in bulk or one at a time', async () => {
+    const id = `tx-page-salary-${stamp}`;
+    const edits: Array<[string, object]> = [
+      ['/api/transactions/bulk', { ids: [id], category: 'Transfer' }],
+      [`/api/transactions/${id}/category`, { category: 'Transfer' }],
+    ];
+
+    for (const [path, body] of edits) {
+      await prisma.transaction.update({ where: { id }, data: { primaryCategory: 'Income', isTransfer: false } });
+      expect((await get()).body.summary.income).toBe(2000);
+
+      const response = await request(app).put(path).set('Authorization', authHeader()).send(body);
+
+      expect(response.status).toBe(200);
+      expect((await get()).body.summary.income).toBe(0);
+    }
+  });
+
   it('can hide rows and mark them as transfers', async () => {
     const id = `tx-page-salary-${stamp}`;
 
