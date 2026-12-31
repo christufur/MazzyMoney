@@ -249,6 +249,8 @@ router.put('/bulk', async (c) => {
       }
       data.primaryCategory = category;
       data.categorySource = 'USER';
+      // An explicit isTransfer in the body, read below, still wins.
+      if (category === 'Transfer') data.isTransfer = true;
     }
 
     const flags: Array<[string, unknown]> = [
@@ -360,7 +362,12 @@ router.put('/:id/category', async (c) => {
     // so later syncs never overwrite it (H8).
     const updatedTransaction = await prisma.transaction.update({
       where: { id },
-      data: { primaryCategory: category, categorySource: 'USER' },
+      data: {
+        primaryCategory: category,
+        categorySource: 'USER',
+        // Totals skip the flag, not the category name, so the two must agree.
+        ...(category === 'Transfer' ? { isTransfer: true } : {}),
+      },
     });
 
     return c.json({
