@@ -1,42 +1,58 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
-import { ChevronLeft } from 'lucide-react';
+import { Navigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import SidebarLayout from '../components/layout/SidebarLayout';
 import { budgetAPI, monthNoteAPI, transactionAPI, type Budget, type MonthNote } from '../services/api';
+import { ErrorBanner } from '@/components/shared/ErrorBanner';
+import { Figure } from '@/components/shared/Figure';
+import { IconBadge } from '@/components/shared/IconBadge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
-import { cn } from '@/lib/utils';
-import { addMonths, moneyWhole, monthKey, monthName, rangeFor } from '@/lib/money';
+import { categoryIcon } from '@/lib/category';
+import { addMonths, moneyWhole, monthKey, monthName, rangeFor, wholeDiff } from '@/lib/money';
 import { reflectOnMonth } from '@/lib/reflection';
+import { cn } from '@/lib/utils';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 const closedOn = (iso: string) =>
   new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
-const Figure: React.FC<{ label: string; value: string; tone?: 'sage' }> = ({ label, value, tone }) => (
-  <div className="border-b border-rule pb-3">
-    <div className="text-sm text-muted-foreground">{label}</div>
-    <div className={cn('mt-1 text-figure font-semibold tabular-nums', tone === 'sage' && 'text-sage-ink')}>{value}</div>
-  </div>
-);
-
-/** One budget line as the month ended: what was spent against what was there, and the difference. */
 const BudgetResult: React.FC<{ b: Budget }> = ({ b }) => {
-  const diff = b.available - b.spent;
+  const diff = wholeDiff(b.available, b.spent);
+  const over = diff < 0;
+  const pct = b.available > 0 ? Math.min(100, (b.spent / b.available) * 100) : b.spent > 0 ? 100 : 0;
+
   return (
-    <li className="ledger-line grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-0.5 py-3 text-[15px] sm:grid-cols-[minmax(0,1fr)_auto_7rem]">
-      <span className="truncate">{b.category}</span>
-      <span className="text-right tabular-nums text-muted-foreground">
-        <span className="text-ink">{moneyWhole(b.spent)}</span> / {moneyWhole(b.available)}
-      </span>
-      <span className={cn('col-span-2 text-sm tabular-nums sm:col-span-1 sm:text-right sm:text-[15px]', diff < 0 ? 'text-terra' : 'text-muted-foreground')}>
-        {diff < 0 ? `${moneyWhole(-diff)} over` : `${moneyWhole(diff)} left`}
-      </span>
+    <li className="row-line py-3 last:border-b-0">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <IconBadge {...categoryIcon(b.category)} size="sm" />
+          <div className="min-w-0">
+            <div className="truncate text-base font-medium text-ink">{b.category}</div>
+            <div className="text-xs tabular-nums text-muted-foreground">
+              {moneyWhole(b.spent)} of {moneyWhole(b.available)}
+            </div>
+          </div>
+        </div>
+        <span
+          className={cn(
+            'shrink-0 whitespace-nowrap text-sm tabular-nums',
+            over ? 'font-medium text-negative' : 'text-muted-foreground'
+          )}
+        >
+          {over ? `${moneyWhole(-diff)} over` : `${moneyWhole(diff)} left`}
+        </span>
+      </div>
+      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
+        <div
+          className={cn('h-full rounded-full', over ? 'bg-negative' : 'bg-positive')}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
     </li>
   );
 };
@@ -45,7 +61,9 @@ const CloseMonthPage: React.FC = () => {
   const { month = '' } = useParams();
   const valid = MONTH.test(month) && month < monthKey(new Date());
   const next = valid ? addMonths(month, 1) : '';
+  const prev = valid ? addMonths(month, -1) : '';
   const name = valid ? monthName(month, false) : '';
+  const prevName = valid ? monthName(prev, false) : '';
   const nextName = valid ? monthName(next, false) : '';
 
   const [loading, setLoading] = useState(true);
@@ -57,6 +75,9 @@ const CloseMonthPage: React.FC = () => {
   const [note, setNote] = useState('');
   const [target, setTarget] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // The words typed here stay on this device until they are saved.
+  const draftKey = `close-note-${month}`;
 
   const load = useCallback(async () => {
     if (!valid) return;
@@ -71,23 +92,23 @@ const CloseMonthPage: React.FC = () => {
         monthNoteAPI.get(next),
       ]);
       setSummary({ income: tx.summary?.income ?? 0, expenses: tx.summary?.expenses ?? 0 });
-      setLastSaved(prevTx.summary ? (prevTx.summary.income ?? 0) - (prevTx.summary.expenses ?? 0) : null);
+      setLastSaved(prevTx.summary ? wholeDiff(prevTx.summary.income ?? 0, prevTx.summary.expenses ?? 0) : null);
       setBudgets(budgetRes.budgets ?? []);
       setRecord(mine);
-      setNote(mine.note ?? '');
+      setNote(localStorage.getItem(draftKey) ?? mine.note ?? '');
       setTarget(nextRecord.savingsTarget != null ? String(nextRecord.savingsTarget) : '');
     } catch (err: any) {
       setError(err.response?.data?.error || 'Could not load this month. Check that the server is running, then try again.');
     } finally {
       setLoading(false);
     }
-  }, [valid, month, next]);
+  }, [valid, month, next, draftKey]);
 
   useEffect(() => { load(); }, [load]);
 
   if (!valid) return <Navigate to="/overview" replace />;
 
-  const saved = summary.income - summary.expenses;
+  const saved = wholeDiff(summary.income, summary.expenses);
   const targetValue = target.trim() === '' ? null : Number(target);
   const targetInvalid = targetValue !== null && (!Number.isFinite(targetValue) || targetValue < 0);
   const closed = Boolean(record?.closedAt);
@@ -95,16 +116,18 @@ const CloseMonthPage: React.FC = () => {
   const reflection = reflectOnMonth({
     isCurrentMonth: false,
     monthLabel: name,
+    previousMonthLabel: prevName,
     nextMonthLabel: nextName,
     income: summary.income,
     spent: summary.expenses,
     lastMonthSaved: lastSaved,
-    overLines: budgets.map((b) => ({ category: b.category, over: b.spent - b.available, rollover: b.rollover })),
+    overLines: budgets.map((b) => ({ category: b.category, over: wholeDiff(b.spent, b.available), rollover: b.rollover })),
     hasBudgets: budgets.length > 0,
     savingsTarget: record?.savingsTarget,
   });
-  const over = budgets.filter((b) => b.spent > b.available);
-  const onPlan = budgets.filter((b) => b.spent <= b.available);
+  const pctOf = (b: Budget) => (b.available > 0 ? b.spent / b.available : b.spent > 0 ? Infinity : 0);
+  const over = budgets.filter((b) => b.spent > b.available).sort((a, b) => pctOf(b) - pctOf(a));
+  const onPlan = budgets.filter((b) => b.spent <= b.available).sort((a, b) => pctOf(b) - pctOf(a));
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -115,6 +138,7 @@ const CloseMonthPage: React.FC = () => {
         monthNoteAPI.save(month, { note, closed: true }),
         monthNoteAPI.save(next, { savingsTarget: targetValue }),
       ]);
+      localStorage.removeItem(draftKey);
       setRecord(mine);
       toast.success(closed ? 'Changes saved.' : `${name} closed.`);
     } catch (err: any) {
@@ -125,62 +149,80 @@ const CloseMonthPage: React.FC = () => {
   };
 
   return (
-    <SidebarLayout title={`Close ${name}`} showTitle={false}>
-      <div className="mb-8 flex items-center gap-3">
-        <Button variant="ghost" size="icon" asChild>
-          <Link to="/overview" aria-label="Back to the month"><ChevronLeft /></Link>
-        </Button>
-        <div>
-          <h1 className="text-title font-semibold text-ink">Close {monthName(month)}</h1>
-          <p className="text-sm text-muted-foreground">
-            {closed ? `Closed ${closedOn(record!.closedAt!)}` : 'Look back once, write it down, set the next target.'}
-          </p>
-        </div>
-      </div>
+    <SidebarLayout
+      title={`Close ${monthName(month)}`}
+      back={{ to: '/overview', label: 'Back to the dashboard' }}
+    >
+      <p className="mb-4 text-sm text-muted-foreground md:mb-6">
+        {closed ? `Closed ${closedOn(record!.closedAt!)}` : 'Look back once, write it down, set the next target.'}
+      </p>
 
-      {error && (
-        <div role="alert" className="mb-6 flex items-center justify-between gap-4 rounded-md bg-terra-tint px-4 py-3 text-sm text-terra">
-          {error}
-          <Button variant="outline" size="sm" onClick={load}>Try again</Button>
-        </div>
-      )}
+      {error && <ErrorBanner className="mb-4 md:mb-6" message={error} onAction={load} />}
 
-      <form onSubmit={save} aria-label={`Close ${name}`} className="sheet md:grid md:grid-cols-2">
-        <div>
-          <section aria-label="What came in and went out" className="p-6 md:p-8">
-            {loading ? <Skeleton className="h-20" /> : (
-              <div className="grid grid-cols-3 gap-5">
-                <Figure label="Came in" value={moneyWhole(summary.income)} />
-                <Figure label="Went out" value={moneyWhole(summary.expenses)} />
-                <Figure
-                  label={saved >= 0 ? 'Saved' : 'Net'}
-                  value={saved >= 0 ? moneyWhole(saved) : `−${moneyWhole(-saved)}`}
-                  tone={saved > 0 ? 'sage' : undefined}
-                />
+      <div className="flex flex-col gap-4 md:gap-6 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-6">
+        <div className="space-y-4 md:space-y-6">
+          <section aria-label="What came in and went out" className="sheet p-4 md:p-6">
+            {loading ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-3 gap-4">
+                  <Skeleton className="h-12" />
+                  <Skeleton className="h-12" />
+                  <Skeleton className="h-12" />
+                </div>
+                <Skeleton className="h-24 md:h-16 w-full" />
               </div>
-            )}
-            {!loading && (
-              <p className="mt-6 rounded-md bg-paper px-5 py-4 text-[15px] leading-relaxed">{reflection}</p>
+            ) : (
+              <>
+                <div className="grid grid-cols-3 gap-4">
+                  <Figure label="Came in" value={moneyWhole(summary.income)} />
+                  <Figure label="Went out" value={moneyWhole(summary.expenses)} />
+                  <Figure
+                    label={saved >= 0 ? 'Saved' : 'Net'}
+                    value={saved >= 0 ? moneyWhole(saved) : `−${moneyWhole(-saved)}`}
+                    tone={saved > 0 ? 'positive' : undefined}
+                  />
+                </div>
+                <p className="mt-4 border-t border-rule pt-4 text-base leading-relaxed text-ink">
+                  {reflection}
+                </p>
+              </>
             )}
           </section>
 
-          <section aria-label="Budgets" className="border-t border-rule p-6 md:p-8">
+          <section aria-label="Budgets" className="sheet p-4 md:p-6">
             <h2 className="section-label mb-1">Budgets</h2>
-            {loading ? <Skeleton className="mt-3 h-32" /> : budgets.length === 0 ? (
-              <p className="mt-3 text-[15px] text-muted-foreground">No budgets were planned for {name}.</p>
+            {loading ? (
+              <div className="mt-3 space-y-3">
+                {[0, 1, 2, 3, 4, 5, 6].map((key) => (
+                  <Skeleton key={key} className="h-16 w-full" />
+                ))}
+              </div>
+            ) : budgets.length === 0 ? (
+              <p className="mt-3 text-base text-muted-foreground">No budgets were planned for {name}.</p>
             ) : (
-              <ul>{[...over, ...onPlan].map((b) => <BudgetResult key={b.id} b={b} />)}</ul>
+              <ul className="mt-1">
+                {[...over, ...onPlan].map((b) => (
+                  <BudgetResult key={b.id} b={b} />
+                ))}
+              </ul>
             )}
           </section>
         </div>
 
-        <div className="border-t border-rule p-6 md:border-l md:border-t-0 md:p-8">
+        <form
+          onSubmit={save}
+          aria-label={`Close ${name}`}
+          className="sheet p-4 md:p-6 lg:sticky lg:top-20"
+        >
           <div className="space-y-2">
             <Label htmlFor="month-note">What would you keep or change?</Label>
             <Textarea
               id="month-note"
               value={note}
-              onChange={(e) => setNote(e.target.value)}
+              onChange={(e) => {
+                setNote(e.target.value);
+                localStorage.setItem(draftKey, e.target.value);
+              }}
               maxLength={2000}
               rows={6}
               placeholder={`A line or two about ${name}, for future you.`}
@@ -204,16 +246,18 @@ const CloseMonthPage: React.FC = () => {
                 disabled={loading}
               />
             </div>
-            <p id="savings-target-help" className={cn('text-sm', targetInvalid ? 'text-terra' : 'text-muted-foreground')}>
-              {targetInvalid ? 'Enter an amount of 0 or more.' : `${nextName}'s overview measures savings against this. Leave it empty for no target.`}
+            <p id="savings-target-help" className={cn('text-sm', targetInvalid ? 'text-negative' : 'text-muted-foreground')}>
+              {targetInvalid
+                ? 'Enter an amount of 0 or more.'
+                : `${nextName}'s dashboard measures savings against this. Leave it empty for no target.`}
             </p>
           </div>
 
-          <Button type="submit" className="mt-8 w-full sm:w-auto" disabled={loading || saving || targetInvalid}>
+          <Button type="submit" className="mt-6 w-full lg:w-auto" disabled={loading || saving || targetInvalid}>
             {closed ? 'Save changes' : `Close ${name}`}
           </Button>
-        </div>
-      </form>
+        </form>
+      </div>
     </SidebarLayout>
   );
 };

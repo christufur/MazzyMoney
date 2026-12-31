@@ -527,8 +527,15 @@ export interface NetWorthAccount {
   type: string;
   isManual: boolean;
   isLiability: boolean;
+  mask: string | null;
+  /** The bank it came from; null for a manual account. */
+  institutionName: string | null;
   /** Stored (positive) balance; liabilities are negated for display. */
   balance: number;
+  /** What the bank says can be spent, or a card's available credit. */
+  availableBalance: number | null;
+  lastSyncAt: string | null;
+  needsLogin: boolean;
 }
 
 export interface NetWorthResponse {
@@ -628,6 +635,12 @@ export const buildDateRangeParams = (range: string) => {
 };
 
 export const analyticsAPI = {
+  /** Money out for each day in the range; days without spending are absent. */
+  getDailySpending: async (range: { dateFrom: string; dateTo: string }): Promise<{ date: string; amount: number }[]> => {
+    const response = await api.get('/api/analytics/daily-spending', { params: range });
+    return response.data.days;
+  },
+
   getTrends: async (months?: number) => {
     const response = await api.get('/api/analytics/trends', {
       params: { months }
@@ -640,9 +653,10 @@ export const analyticsAPI = {
     return response.data;
   },
 
-  getMerchants: async (limit?: number) => {
+  /** Top merchants by spending, for all time or for a range with both days included. */
+  getMerchants: async (limit?: number, range?: { dateFrom: string; dateTo: string }) => {
     const response = await api.get('/api/analytics/merchants', {
-      params: { limit }
+      params: { limit, ...range }
     });
     return response.data;
   },
@@ -880,6 +894,18 @@ export const monthNoteAPI = {
     changes: { note?: string | null; savingsTarget?: number | null; closed?: boolean }
   ): Promise<MonthNote> => {
     const response = await api.put(`/api/month-notes/${month}`, changes);
+    return response.data;
+  },
+};
+
+export interface LogosResponse {
+  merchants: Record<string, string>;
+  institutions: Record<string, string>;
+}
+
+export const logosAPI = {
+  getAll: async (): Promise<LogosResponse> => {
+    const response = await api.get('/api/logos');
     return response.data;
   },
 };

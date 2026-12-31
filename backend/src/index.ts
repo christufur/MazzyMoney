@@ -19,6 +19,7 @@ import { netWorthRouter } from './routes/networth';
 import { importRouter } from './routes/import';
 import settingsRoutes from './routes/settings';
 import monthNotesRoutes from './routes/monthNotes';
+import logosRoutes from './routes/logos';
 import { NotifyService, appTimeZone } from './services/notifyService';
 import { jsonBody } from './http/body';
 import { serveWeb } from './http/web';
@@ -56,6 +57,7 @@ app.route('/api/rules', rulesRoutes);
 app.route('/api/networth', netWorthRouter);
 app.route('/api/settings', settingsRoutes); // ntfy topic + toggles (E2)
 app.route('/api/month-notes', monthNotesRoutes); // monthly close (E7)
+app.route('/api/logos', logosRoutes);
 
 // Health check endpoint
 app.get('/health', async (c) => {
@@ -105,6 +107,14 @@ const setupBackgroundSync = () => {
     console.log('Starting weekly notification recap...');
     NotifyService.sendWeeklyRecaps().catch((error) => {
       console.error('Weekly notification recap failed:', error);
+    });
+  }, { timezone: appTimeZone() });
+
+  // Every day 09:00 household time: bills due in two days.
+  cron.schedule('0 9 * * *', () => {
+    console.log('Starting bill reminders...');
+    RecurringService.sendBillReminders().catch((error) => {
+      console.error('Bill reminders failed:', error);
     });
   }, { timezone: appTimeZone() });
 };

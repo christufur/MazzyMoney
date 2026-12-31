@@ -10,15 +10,18 @@
 //
 // Cost rules (PROJECT_OVERVIEW.md 6.5): only `/transactions/sync` and `/accounts/get`.
 
+import { CountryCode } from 'plaid';
 import { prisma } from '../lib/prisma';
 import { plaidClient, plaidErrorCode } from '../lib/plaid';
 import { categorize, type RuleLike } from './categorizer';
 import { cleanMerchantName } from './merchantNames';
 import { BudgetSyncService } from './budgetSyncService';
+import { RecurringService } from './recurringService';
 import {
   NotifyService,
   householdDay,
   notificationMoney,
+  notificationMoneyShort,
   notificationMoneyWhole,
 } from './notifyService';
 import type { PlaidItem, Prisma } from '../../prisma/generated/prisma';
@@ -43,6 +46,7 @@ type PlaidTransactionLike = {
   authorized_date?: string | null;
   name: string;
   merchant_name?: string | null;
+  logo_url?: string | null;
   pending?: boolean;
   pending_transaction_id?: string | null;
   category?: string[] | null;
@@ -124,6 +128,9 @@ export class TransactionSyncService {
       const removed = await this.applyRemoved(item.userId, updates.removed);
 
       await this.snapshotBalances(balances);
+      await this.storeMerchantLogos(item.userId, updates.added, updates.modified);
+      const institutionLogo =
+        item.institutionLogo === null ? await this.fetchInstitutionLogo(item) : undefined;
 
       // Only now, with every change stored, is the cursor allowed to move forward.
       await prisma.plaidItem.update({
@@ -133,6 +140,7 @@ export class TransactionSyncService {
           status: 'ACTIVE',
           lastSyncAt: new Date(),
           lastError: null,
+          ...(institutionLogo !== undefined ? { institutionLogo } : {}),
         },
       });
 
@@ -201,6 +209,13 @@ export class TransactionSyncService {
       await BudgetSyncService.syncUserBudgets(userId);
     } catch (budgetError) {
       console.error(`Budget sync failed for user ${userId}:`, budgetError);
+    }
+
+    // Without this, a new household sees "no repeating bills" until the nightly run.
+    try {
+      await RecurringService.refreshForUser(userId);
+    } catch (recurringError) {
+      console.error(`Recurring refresh failed for user ${userId}:`, recurringError);
     }
 
     return { userId, items: synced };
@@ -309,6 +324,11 @@ export class TransactionSyncService {
 
     const accountIdByPlaidId = new Map<string, string>();
     const balances: Array<{ accountId: string; balance: number }> = [];
+    const user = await prisma.user.findUnique({
+      where: { id: item.userId },
+      select: { notifyLowBalance: true },
+    });
+    const lowLimit = user?.notifyLowBalance ?? null;
 
     for (const plaidAccount of response.data.accounts) {
       const accountFields = {
@@ -347,11 +367,36 @@ export class TransactionSyncService {
             },
           });
 
+      // Right after the store: a later sync failure would otherwise lose the crossing for good.
+      await this.announceLowBalance(account, existing?.availableBalance ?? null, lowLimit);
+
       accountIdByPlaidId.set(plaidAccount.account_id, account.id);
       balances.push({ accountId: account.id, balance: account.currentBalance });
     }
 
     return { accountIdByPlaidId, balances };
+  }
+
+  /** Only the crossing rings: at or above the limit last time, below it now. */
+  private static async announceLowBalance(
+    account: { id: string; userId: string; name: string; type: string; subtype: string; availableBalance: number | null },
+    previous: number | null,
+    limit: number | null
+  ): Promise<void> {
+    const available = account.availableBalance;
+    if (limit === null || previous === null || available === null) return;
+    if (account.type !== 'depository' || !['checking', 'savings'].includes(account.subtype)) return;
+    if (previous < limit || available >= limit) return;
+
+    await NotifyService.notify(account.userId, {
+      kind: 'low-balance',
+      key: `${account.id}:${formatDay(householdDay())}`,
+      title: `${account.subtype === 'savings' ? 'Savings' : 'Checking'} is low`,
+      message: `${account.name} has ${notificationMoneyShort(available)} available. Your limit is ${notificationMoneyShort(limit)}.`,
+      tags: ['warning'],
+      priority: 4,
+      click: `/transactions?account=${account.id}`,
+    });
   }
 
   /**
@@ -679,6 +724,64 @@ export class TransactionSyncService {
   }
 
   /**
+   * Upsert https merchant logos from added/modified rows in one SQL statement.
+   * Failures are logged and never fail the sync or lose the cursor.
+   */
+  private static async storeMerchantLogos(
+    userId: string,
+    added: PlaidTransactionLike[],
+    modified: PlaidTransactionLike[]
+  ): Promise<void> {
+    const logos = new Map<string, string>();
+    for (const tx of [...added, ...modified]) {
+      const name = tx.merchant_name?.trim();
+      const url = tx.logo_url?.trim();
+      if (name && url && isHttpsUrl(url)) {
+        logos.set(name, url);
+      }
+    }
+    if (logos.size === 0) return;
+
+    try {
+      const names = [...logos.keys()];
+      const urls = names.map((name) => logos.get(name)!);
+      await prisma.$executeRaw`
+        INSERT INTO "merchant_logos" ("userId", "name", "url")
+        SELECT ${userId}, u.name, u.url
+        FROM UNNEST(${names}::text[], ${urls}::text[]) AS u(name, url)
+        ON CONFLICT ("userId", "name") DO UPDATE SET "url" = EXCLUDED."url"
+      `;
+    } catch (error) {
+      console.error(`Could not store merchant logos for user ${userId}:`, error);
+    }
+  }
+
+  /**
+   * One-time institution logo backfill for existing Plaid Items with `institutionLogo === null`.
+   * Returns '' when Plaid has no logo so it is not asked again, or undefined on error/skip.
+   */
+  private static async fetchInstitutionLogo(item: PlaidItem): Promise<string | undefined> {
+    if (!isPlaidInstitutionId(item.institutionId)) {
+      return undefined;
+    }
+
+    try {
+      const response = await plaidClient.institutionsGetById({
+        institution_id: item.institutionId,
+        country_codes: [CountryCode.Us],
+        options: { include_optional_metadata: true },
+      });
+      return response.data.institution.logo?.trim() || '';
+    } catch (error: any) {
+      console.error(
+        `Could not fetch institution logo for item ${item.id}:`,
+        plaidErrorCode(error) ?? error?.message ?? error
+      );
+      return undefined;
+    }
+  }
+
+  /**
    * The user's "tell me about charges over this" amount, or null when the pushes are off.
    */
   private static async largeChargeThreshold(userId: string): Promise<number | null> {
@@ -825,4 +928,17 @@ function describeError(error: any, accessToken: string): string {
 
 function pause(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isHttpsUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/** Real Plaid institution ids start with `ins_`; skips legacy `'unknown'` or synthetic ids. */
+function isPlaidInstitutionId(institutionId: string | null | undefined): boolean {
+  return typeof institutionId === 'string' && /^ins_\S+/.test(institutionId.trim());
 }

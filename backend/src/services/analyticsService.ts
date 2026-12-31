@@ -62,6 +62,18 @@ export class AnalyticsService {
     }));
   }
 
+  /** Money out for each day from `from` to `to`, both days included. Days without spending are absent. */
+  static async getDailySpending(userId: string, from: Date, to: Date): Promise<Array<{ date: string; amount: number }>> {
+    const rows: Array<{ date: string; amount: number }> = await sql.unsafe(
+      `SELECT to_char(date, 'YYYY-MM-DD') AS date, sum(amount)::float8 AS amount
+       FROM transactions
+       WHERE "userId" = $1 AND ${COUNTED_SQL} AND amount > 0 AND date >= $2::timestamp AND date <= $3::timestamp
+       GROUP BY 1 ORDER BY 1`,
+      [userId, ts(from), ts(to)]
+    );
+    return rows.map((row) => ({ date: row.date, amount: cents(row.amount) }));
+  }
+
   /**
    * Get spending insights and anomalies
    *
@@ -127,17 +139,18 @@ export class AnalyticsService {
   }
 
   /**
-   * Get top merchants analysis
+   * Get top merchants analysis, for all time or between `from` and `to` (both days included).
    */
-  static async getTopMerchants(userId: string, limit: number = 10) {
+  static async getTopMerchants(userId: string, limit: number = 10, from?: Date, to?: Date) {
     const rows: Array<{ name: string; category: string; spent: number; count: number; last: string }> =
       await sql.unsafe(
         `SELECT "merchantName" AS name, ${CATEGORY_SQL} AS category, sum(amount)::float8 AS spent,
            count(*)::int AS count, max(date)::text AS last
          FROM transactions
          WHERE "userId" = $1 AND ${COUNTED_SQL} AND amount > 0 AND "merchantName" IS NOT NULL
+           AND date >= $2::timestamp AND date <= $3::timestamp
          GROUP BY 1, 2 ORDER BY 1, 2`,
-        [userId]
+        [userId, from ? ts(from) : '-infinity', to ? ts(to) : 'infinity']
       );
 
     const merchants = new Map<string, { spent: number; count: number; categories: string[]; last: string }>();

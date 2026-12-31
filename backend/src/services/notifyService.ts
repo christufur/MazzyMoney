@@ -416,5 +416,8 @@ export class NotifyService {
 /** Cents formatter for the budget pushes, kept next to the other money strings. */
 export const notificationMoney = (amount: number): string => exactFormatter.format(amount);
 
+/** Exact, but without a trailing ".00": rounding could print "$200 available" under a $200 limit. */
+export const notificationMoneyShort = (amount: number): string => notificationMoney(amount).replace(/\.00$/, '');
+
 /** The same amount without the cents, for a push title where space is short. */
 export const notificationMoneyWhole = (amount: number): string => amountFormatter.format(amount);

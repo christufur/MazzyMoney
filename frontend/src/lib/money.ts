@@ -5,6 +5,8 @@ const whole = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD
 export const money = (n: number) => exact.format(n);
 /** $1,235 — sentences and compact lines. */
 export const moneyWhole = (n: number) => whole.format(Math.round(n));
+/** A difference shown beside its two whole-dollar figures: it must be the one the reader works out. */
+export const wholeDiff = (a: number, b: number) => Math.round(a) - Math.round(b);
 
 /** Month helpers on local calendar months, as the household reads them. */
 export const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;

@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { authenticateToken } from '../middleware/auth';
 import { responseCache } from '../http/cache';
 import { plaidClient, ITEM_LIMIT, plaidErrorCode } from '../lib/plaid';
+import { RecurringService } from '../services/recurringService';
 import { TransactionSyncService } from '../services/transactionSyncService';
 
 const router = createRouter();
@@ -97,8 +98,11 @@ router.post('/exchange', async (c) => {
     const institutionResponse = await plaidClient.institutionsGetById({
       institution_id: institutionId,
       country_codes: [CountryCode.Us],
+      options: { include_optional_metadata: true },
     });
     const institutionName = institutionResponse.data.institution.name;
+    // Store '' when Plaid has no logo so the sync does not ask for it again.
+    const institutionLogo = institutionResponse.data.institution.logo?.trim() || '';
 
     const existing = await prisma.plaidItem.findFirst({
       where: { userId, institutionId },
@@ -117,6 +121,7 @@ router.post('/exchange', async (c) => {
         itemId: plaidItemId,
         institutionId,
         institutionName,
+        institutionLogo,
         status: 'ACTIVE',
       },
     });
@@ -166,9 +171,12 @@ router.post('/exchange', async (c) => {
     }
 
     // First transaction sync, off the request: Link should not wait for a full history pull.
-    TransactionSyncService.syncItem(item.id).catch((syncError) => {
-      console.error(`First sync failed for item ${item.id}:`, syncError);
-    });
+    // Then find the repeating bills, or Recurring stays empty until the next full sync.
+    TransactionSyncService.syncItem(item.id)
+      .then(() => RecurringService.refreshForUser(userId))
+      .catch((syncError) => {
+        console.error(`First sync or recurring refresh failed for item ${item.id}:`, syncError);
+      });
 
     return c.json({
       item: {

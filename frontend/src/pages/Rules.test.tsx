@@ -108,13 +108,12 @@ afterEach(() => {
 });
 
 describe('Rules page', () => {
-  it('reads each rule as a sentence with its match count', async () => {
+  it('shows each rule condition, result, and match count', async () => {
     renderPage();
 
     const row = (await screen.findByText(/merchant contains/)).closest('li') as HTMLElement;
-    expect(row).toHaveTextContent(
-      'When merchant contains Starbucks → category Food & Dining, rename to Starbucks'
-    );
+    expect(row).toHaveTextContent('When merchant contains Starbucks');
+    expect(row).toHaveTextContent('Set category to Food & Dining, rename to Starbucks');
     expect(within(row).getByText('Matches 42 transactions')).toBeInTheDocument();
   });
 
@@ -138,8 +137,9 @@ describe('Rules page', () => {
 
     const row = (await screen.findByText(/merchant contains/)).closest('li') as HTMLElement;
     expect(row).toHaveTextContent(
-      'When merchant contains Amazon and amount $5–$20 on Visa ••8812 → mark as transfer, hide'
+      'When merchant contains Amazon and amount $5–$20 on Visa ••8812'
     );
+    expect(row).toHaveTextContent('Mark as transfer, hide');
     expect(within(row).getByText('Matches 1 transaction')).toBeInTheDocument();
   });
 
@@ -256,28 +256,48 @@ describe('Rules page', () => {
     );
   });
 
-  it('shows the backend validation message inline', async () => {
+  it('shows a failed save inline', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'New rule' }));
 
     const dialog = await screen.findByRole('dialog');
-    create.mockRejectedValueOnce({
-      response: {
-        data: { error: 'A rule needs at least one action: setCategory, setMerchant, setTransfer, or setHidden' },
-      },
-    });
+    create.mockRejectedValueOnce({ response: { data: { error: 'Could not save the rule' } } });
 
     fireEvent.change(within(dialog).getByLabelText('Merchant contains'), {
       target: { value: 'Starbucks' },
     });
+    fireEvent.change(within(dialog).getByLabelText('Rename to'), {
+      target: { value: 'Coffee' },
+    });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save rule' }));
 
-    expect(
-      await within(dialog).findByText(
-        'A rule needs at least one action: setCategory, setMerchant, setTransfer, or setHidden'
-      )
-    ).toBeInTheDocument();
+    expect(await within(dialog).findByText('Could not save the rule')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Save rule' })).toBeInTheDocument();
+  });
+
+  it('checks amounts when a field loses focus, and asks for the missing half on save', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'New rule' }));
+    const dialog = await screen.findByRole('dialog');
+    const from = within(dialog).getByLabelText('Amount from');
+    const to = within(dialog).getByLabelText('Amount to');
+
+    fireEvent.change(from, { target: { value: '50' } });
+    fireEvent.change(to, { target: { value: '20' } });
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.blur(to);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      '"Amount from" cannot be more than "Amount to".'
+    );
+
+    fireEvent.change(to, { target: { value: '80' } });
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save rule' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'Choose what should happen when the rule matches.'
+    );
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('offers to apply a new rule to the matches it just found', async () => {
@@ -327,7 +347,7 @@ describe('Rules page', () => {
 
     // Nothing happens until the second Delete is pressed.
     expect(remove).not.toHaveBeenCalled();
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete rule' }));
 
     await waitFor(() => expect(remove).toHaveBeenCalledWith('rule-starbucks'));
     await waitFor(() => expect(screen.queryByText(/merchant contains/)).not.toBeInTheDocument());
@@ -340,7 +360,7 @@ describe('Rules page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
     const confirm = await screen.findByRole('alertdialog');
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep rule' }));
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(remove).not.toHaveBeenCalled();

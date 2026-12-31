@@ -88,6 +88,10 @@ netWorthRouter.get('/', async (c) => {
         isManual: true,
         isLiability: true,
         currentBalance: true,
+        availableBalance: true,
+        creditLimit: true,
+        mask: true,
+        plaidItem: { select: { institutionName: true, lastSyncAt: true, status: true } },
       },
     });
 
@@ -125,8 +129,14 @@ netWorthRouter.get('/', async (c) => {
         type: account.type,
         isManual: account.isManual,
         isLiability: account.isLiability,
+        mask: account.mask,
+        institutionName: account.plaidItem?.institutionName ?? null,
         // The stored (positive) balance. The client negates liabilities for display.
         balance: roundCents(account.currentBalance),
+        availableBalance: account.availableBalance === null ? null : roundCents(account.availableBalance),
+        creditLimit: account.creditLimit === null ? null : roundCents(account.creditLimit),
+        lastSyncAt: account.plaidItem?.lastSyncAt?.toISOString() ?? null,
+        needsLogin: account.plaidItem?.status === 'LOGIN_REQUIRED',
       })),
     });
   } catch (error: any) {

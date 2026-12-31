@@ -141,7 +141,7 @@ describe('ManualAccounts', () => {
     const liabilityBalance = within(loanRow).getByText('−$18,000.00');
     // Money owed is stated plainly in ink, not colored as an error.
     expect(liabilityBalance.className).toContain('text-ink');
-    expect(liabilityBalance.className).not.toContain('text-terra');
+    expect(liabilityBalance.className).not.toContain('text-negative');
     expect(within(loanRow).getByText('Loan')).toBeInTheDocument();
   });
 
@@ -216,20 +216,18 @@ describe('ManualAccounts', () => {
 
     await screen.findByText('Fidelity 401(k)');
 
-    // Remove and Delete are ordinary quiet actions: terra is only for errors and over-limit.
+    // Remove and Delete are ordinary quiet actions: negative is only for errors and over-limit.
     const deleteButton = screen.getByRole('button', { name: 'Delete' });
     expect(deleteButton).toHaveAttribute('data-variant', 'ghost');
     expect(deleteButton.className).toContain('text-ink');
-    expect(deleteButton.className).not.toContain('text-terra');
+    expect(deleteButton.className).not.toContain('text-negative');
   });
 
-  it('renders as a section of the page spread when asked, with no card of its own', async () => {
-    render(<ManualAccounts asSection />);
+  it('renders in its own card', async () => {
+    render(<ManualAccounts />);
 
-    const section = await screen.findByRole('region', { name: 'Manual accounts' });
-    expect(section.className).toContain('border-t');
-    expect(section.className).toContain('border-rule');
-    expect(section.className).not.toContain('sheet');
+    const card = await screen.findByRole('region', { name: 'Manual accounts' });
+    expect(card).toHaveClass('sheet');
     expect(screen.getByRole('heading', { name: 'Manual accounts' })).toBeInTheDocument();
   });
 
@@ -288,6 +286,34 @@ describe('ManualAccounts', () => {
     expect(updateManualBalance).not.toHaveBeenCalled();
   });
 
+  it('says a balance is wrong when the field loses focus, and clears that on the next edit', async () => {
+    render(<ManualAccounts />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Update balance' }));
+
+    const field = screen.getByLabelText('New balance for Fidelity 401(k)');
+    fireEvent.change(field, { target: { value: '' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.blur(field);
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a number for the balance.');
+
+    fireEvent.change(field, { target: { value: '300' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does not complain about an untouched field in the add dialog', async () => {
+    render(<ManualAccounts />);
+    await screen.findByText('Fidelity 401(k)');
+    const dialog = await openAddDialog();
+
+    const name = within(dialog).getByLabelText('Name');
+    fireEvent.blur(name);
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+
+    fireEvent.change(name, { target: { value: '   ' } });
+    fireEvent.blur(name);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Enter a name of 1 to 80 characters.');
+  });
+
   it('closes the inline editor without saving on Cancel', async () => {
     render(<ManualAccounts />);
 
@@ -314,7 +340,7 @@ describe('ManualAccounts', () => {
     expect(within(dialog).getByText('Delete Fidelity 401(k)?')).toBeInTheDocument();
     expect(within(dialog).getByText('Its balance history will be deleted too.')).toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep account' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(deleteManual).not.toHaveBeenCalled();
 

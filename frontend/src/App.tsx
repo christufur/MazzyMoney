@@ -7,10 +7,12 @@ import {
   Link,
 } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { AuthLayout } from './components/auth/AuthLayout';
 import { LoginForm } from './components/auth/LoginForm';
 import { RegisterForm } from './components/auth/RegisterForm';
+import { ScrollManager } from './components/layout/ScrollManager';
+import { useFreshData } from '@/lib/freshData';
 import { Toaster } from '@/components/ui/sonner';
-import { TooltipProvider } from '@/components/ui/tooltip';
 
 // Each page is its own chunk, so a first load pays for the shell and one page,
 // not the whole product. The Suspense fallback below covers those chunks; the
@@ -27,21 +29,8 @@ const SettingsPage = lazy(() => import('./pages/Settings'));
 const CloseMonthPage = lazy(() => import('./pages/CloseMonth'));
 
 const LoadingSpinner: React.FC = () => (
-  <div className="flex h-screen items-center justify-center bg-paper" role="status">
-    <span className="text-sm text-muted-foreground">Opening your ledger…</span>
-  </div>
-);
-
-const AuthLayout: React.FC<{ children: React.ReactNode; title: string; footer: React.ReactNode }> = ({ children, title, footer }) => (
-  <div className="flex min-h-screen flex-col items-center justify-center bg-paper px-5 py-12">
-    <div className="w-full max-w-sm">
-      <p className="mb-10 text-center text-[15px] font-semibold tracking-tight text-ink">Mazzy Money</p>
-      <div className="sheet px-6 py-8 sm:px-8">
-        <h1 className="mb-6 text-2xl font-semibold text-ink">{title}</h1>
-        {children}
-      </div>
-      <p className="mt-6 text-center text-sm text-muted-foreground">{footer}</p>
-    </div>
+  <div className="flex h-dvh items-center justify-center bg-canvas" role="status">
+    <span className="text-sm text-muted-foreground">Loading…</span>
   </div>
 );
 
@@ -62,12 +51,18 @@ const PublicRoute: React.FC<{ children: React.ReactNode }> = ({
   return user ? <Navigate to="/overview" replace /> : <>{children}</>;
 };
 
+const KeepFresh: React.FC = () => {
+  useFreshData(Boolean(useAuth().user));
+  return null;
+};
+
 // Main App
 const App: React.FC = () => {
   return (
     <AuthProvider>
-      <TooltipProvider>
+        <KeepFresh />
         <Router>
+          <ScrollManager />
           <Suspense fallback={<LoadingSpinner />}>
             <Routes>
               {/* Login */}
@@ -77,7 +72,7 @@ const App: React.FC = () => {
                   <PublicRoute>
                     <AuthLayout
                       title="Sign in"
-                      footer={<>New to this server? <Link to="/register" className="font-medium text-ink underline underline-offset-4">Create an account</Link></>}
+                      footer={<>New to this server? <Link to="/register" className="font-semibold text-primary underline-offset-4 hover:underline">Create an account</Link></>}
                     >
                       <LoginForm />
                     </AuthLayout>
@@ -91,8 +86,8 @@ const App: React.FC = () => {
                 element={
                   <PublicRoute>
                     <AuthLayout
-                      title="Create an account"
-                      footer={<>Already have an account? <Link to="/login" className="font-medium text-ink underline underline-offset-4">Sign in</Link></>}
+                      title="Create your account"
+                      footer={<>Already have an account? <Link to="/login" className="font-semibold text-primary underline-offset-4 hover:underline">Sign in</Link></>}
                     >
                       <RegisterForm />
                     </AuthLayout>
@@ -202,8 +197,8 @@ const App: React.FC = () => {
             </Routes>
           </Suspense>
         </Router>
-        <Toaster position="bottom-right" />
-      </TooltipProvider>
+        {/* On a phone a toast stops above the tab bar. */}
+        <Toaster position="bottom-right" mobileOffset={{ bottom: 'calc(env(safe-area-inset-bottom) + 76px)' }} />
     </AuthProvider>
   );
 };

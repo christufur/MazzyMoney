@@ -27,6 +27,8 @@ mock.module('../../lib/plaid', () => ({
 // Bun hoists mock.module above the imports, so these already use the fake Plaid client.
 import { prisma } from '../../lib/prisma';
 import { TransactionSyncService } from '../../services/transactionSyncService';
+import { RecurringService } from '../../services/recurringService';
+import { householdDay } from '../../services/notifyService';
 import { BudgetAlertService } from '../../services/budgetAlertService';
 import { BudgetSyncService, monthKey } from '../../services/budgetSyncService';
 
@@ -89,6 +91,7 @@ const cleanup = async () => {
   await prisma.budgetAlertNotification.deleteMany({ where: { userId: USER_ID } });
   await prisma.budgetAlert.deleteMany({ where: { userId: USER_ID } });
   await prisma.transaction.deleteMany({ where: { userId: USER_ID } });
+  await prisma.recurringSeries.deleteMany({ where: { userId: USER_ID } });
   await prisma.budget.deleteMany({ where: { userId: USER_ID } });
   await prisma.balanceSnapshot.deleteMany({ where: { account: { userId: USER_ID } } });
   await prisma.account.deleteMany({ where: { userId: USER_ID } });
@@ -270,6 +273,143 @@ describe('Pushes from the transaction sync', () => {
     });
 
     expect(snapshot!.date.toISOString()).toBe(before.toISOString());
+  });
+});
+
+describe('Low balance alert', () => {
+  const sync = async (available: number | null, overrides: Record<string, any> = {}) => {
+    accountsGet.mockImplementation(async () => ({
+      data: { accounts: [{ ...checkingAccount(), ...overrides, balances: { current: 1000, available, limit: null } } as any] },
+    }));
+    await TransactionSyncService.syncItem(ITEM_ID);
+  };
+
+  const setup = async (notifyLowBalance: number | null) => {
+    await cleanup();
+    process.env.NTFY_URL = 'http://ntfy.test';
+    await createUser({ notifyLowBalance });
+    await createItem();
+    transactionsSync.mockReset();
+    queued({});
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () => new Response('ok', { status: 200 }));
+    (globalThis as any).fetch = fetchMock;
+  };
+
+  afterEach(async () => {
+    (globalThis as any).fetch = realFetch;
+    await cleanup();
+  });
+
+  it('rings once on the way down, stays quiet below, and rings again on a later day', async () => {
+    await setup(200);
+    await sync(500);
+    await sync(180);
+    expect(pushes().map((p) => [p.title, p.body])).toEqual([
+      ['Checking is low', 'Everyday Checking has $180 available. Your limit is $200.'],
+    ]);
+    await sync(150);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Back up and down again on the same day: the day's row holds.
+    await sync(500);
+    await sync(100);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // As if that push had been yesterday's.
+    const log = await prisma.notificationLog.findFirstOrThrow({ where: { userId: USER_ID } });
+    await prisma.notificationLog.update({ where: { id: log.id }, data: { key: log.key.replace(/:.*/, ':2000-01-01') } });
+    await sync(500);
+    await sync(199.5);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(pushes()[1].body).toContain('$199.50 available');
+  });
+
+  it('needs a previous and a new balance', async () => {
+    await setup(200);
+    await sync(100); // no previous value
+    await sync(null);
+    await sync(100); // previous is null
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('ignores a credit card, and a user with the setting off', async () => {
+    await setup(200);
+    const card = { type: 'credit', subtype: 'credit card' };
+    await sync(500, card);
+    await sync(100, card);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await setup(null);
+    await sync(500);
+    await sync(100);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Bill due soon', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const due = () => new Date(householdDay().getTime() + 2 * DAY);
+
+  const setup = async (account: Record<string, any> = {}, lastSyncAt = new Date(), notifyBills = true) => {
+    await cleanup();
+    process.env.NTFY_URL = 'http://ntfy.test';
+    await createUser({ notifyBills });
+    await createItem({ lastSyncAt });
+    await prisma.account.create({
+      data: {
+        id: CHECKING_ID, userId: USER_ID, plaidItemId: ITEM_ID, name: 'Everyday Checking',
+        type: 'depository', subtype: 'checking', availableBalance: 900, ...account,
+      },
+    });
+    await prisma.transaction.create({
+      data: { userId: USER_ID, accountId: CHECKING_ID, amount: 1450, name: 'Rent', date: new Date(householdDay().getTime() - 28 * DAY) },
+    });
+    await prisma.recurringSeries.create({
+      data: { userId: USER_ID, merchantKey: 'rent', displayName: 'Rent', averageAmount: 1450, intervalDays: 30, lastDate: new Date(householdDay().getTime() - 28 * DAY), nextDate: due() },
+    });
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () => new Response('ok', { status: 200 }));
+    (globalThis as any).fetch = fetchMock;
+  };
+
+  const BASE = 'Rent is due in 2 days. It is usually $1,450.';
+
+  afterEach(async () => {
+    (globalThis as any).fetch = realFetch;
+    await cleanup();
+  });
+
+  it('states the checking balance, once', async () => {
+    await setup();
+    await RecurringService.sendBillReminders();
+    await RecurringService.sendBillReminders();
+    expect(pushes().map((p) => p.body)).toEqual([`${BASE} Everyday Checking has $900.`]);
+  });
+
+  it('leaves the balance out for a card, a manual account, a null or an old balance', async () => {
+    const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    for (const [account, lastSyncAt] of [
+      [{ type: 'credit', subtype: 'credit card' }, new Date()],
+      [{ isManual: true }, new Date()],
+      [{ availableBalance: null }, new Date()],
+      [{}, old],
+    ] as const) {
+      await setup(account, lastSyncAt);
+      await RecurringService.sendBillReminders();
+      expect(pushes().map((p) => p.body)).toEqual([BASE]);
+    }
+
+    await setup();
+    await prisma.plaidItem.update({ where: { id: ITEM_ID }, data: { status: 'LOGIN_REQUIRED' } });
+    await RecurringService.sendBillReminders();
+    expect(pushes().map((p) => p.body)).toEqual([BASE]);
+  });
+
+  it('stays quiet with the setting off', async () => {
+    await setup({}, new Date(), false);
+    await RecurringService.sendBillReminders();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
