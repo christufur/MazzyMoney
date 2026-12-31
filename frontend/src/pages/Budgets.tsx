@@ -4,7 +4,7 @@ import { Plus, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import SidebarLayout from '../components/layout/SidebarLayout';
 import { budgetAPI, categoryAPI } from '../services/api';
-import type { Budget, BudgetAlert, BudgetTotals } from '../services/api';
+import type { Budget, BudgetTotals } from '../services/api';
 import { BudgetAlertsDialog } from '@/components/budgets/BudgetAlertsDialog';
 import {
   BudgetFormDialog,
@@ -32,28 +32,12 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
-import { moneyWhole } from '@/lib/money';
+import { addMonths, moneyWhole, monthName } from '@/lib/money';
 
-/* Month helpers. Months are `YYYY-MM` strings compared in UTC, like the API. */
-
+/** The current month in UTC, like the API. */
 const currentMonthKey = (): string => {
   const now = new Date();
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-};
-
-const shiftMonth = (month: string, delta: number): string => {
-  const [year, monthNumber] = month.split('-').map(Number);
-  const shifted = new Date(Date.UTC(year, monthNumber - 1 + delta, 1));
-  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}`;
-};
-
-const formatMonth = (month: string): string => {
-  const [year, monthNumber] = month.split('-').map(Number);
-  return new Date(Date.UTC(year, monthNumber - 1, 1)).toLocaleDateString('en-US', {
-    timeZone: 'UTC',
-    month: 'long',
-    year: 'numeric',
-  });
 };
 
 const EMPTY_TOTALS: BudgetTotals = { budgeted: 0, spent: 0, available: 0, remaining: 0 };
@@ -91,12 +75,11 @@ const BudgetPage: React.FC = () => {
   const [deleting, setDeleting] = useState<string | null>(null);
   const [categories, setCategories] = useState<string[]>([]);
   const [loadingCategories, setLoadingCategories] = useState(true);
-  const [selectedBudgetAlerts, setSelectedBudgetAlerts] = useState<Record<string, BudgetAlert[]>>({});
   const [alertModalBudget, setAlertModalBudget] = useState<Budget | null>(null);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
 
   const thisMonth = currentMonthKey();
-  const nextMonthKey = shiftMonth(thisMonth, 1);
+  const nextMonthKey = addMonths(thisMonth, 1);
   // The month and the open row live in the address, so Back from a list of transactions returns to them.
   const [params, setParams] = useSearchParams();
   const asked = params.get('month') ?? '';
@@ -113,12 +96,6 @@ const BudgetPage: React.FC = () => {
   const applyMonthPayload = useCallback((payload: { budgets: Budget[]; totals?: BudgetTotals }) => {
     setBudgets(payload.budgets);
     setTotals(payload.totals ?? EMPTY_TOTALS);
-
-    const alertsByBudget: Record<string, BudgetAlert[]> = {};
-    payload.budgets.forEach((budget) => {
-      alertsByBudget[budget.id] = budget.budgetAlerts || [];
-    });
-    setSelectedBudgetAlerts(alertsByBudget);
   }, []);
 
   const fetchCategories = async (): Promise<string[]> => {
@@ -187,7 +164,7 @@ const BudgetPage: React.FC = () => {
     await reloadMonth();
 
     if (budgetData.startMonth && budgetData.startMonth > month) {
-      setNotice(`${response.budget.name} starts in ${formatMonth(budgetData.startMonth)}.`);
+      setNotice(`${response.budget.name} starts in ${monthName(budgetData.startMonth)}.`);
     }
 
     if (!categories.includes(budgetData.category)) {
@@ -282,10 +259,10 @@ const BudgetPage: React.FC = () => {
     <SidebarLayout title="Budgets" actions={headerActions}>
       <div className="space-y-4 md:space-y-6">
         <MonthStepper
-          label={formatMonth(month)}
+          label={monthName(month)}
           hint={monthPosition}
-          onPrevious={() => show(shiftMonth(month, -1), expandedId)}
-          onNext={() => show(shiftMonth(month, 1), expandedId)}
+          onPrevious={() => show(addMonths(month, -1), expandedId)}
+          onNext={() => show(addMonths(month, 1), expandedId)}
           nextDisabled={!canGoForward}
         />
 
@@ -346,7 +323,7 @@ const BudgetPage: React.FC = () => {
           <EmptyState
             className="sheet"
             image={budgetsImage}
-            title={`No budgets in ${formatMonth(month)}`}
+            title={`No budgets in ${monthName(month)}`}
             description="A budget is a monthly amount for one category. It repeats until you delete it."
           >
             <Button
@@ -411,7 +388,7 @@ const BudgetPage: React.FC = () => {
               </div>
             </section>
 
-            <section aria-label={`Budgets for ${formatMonth(month)}`} className="sheet">
+            <section aria-label={`Budgets for ${monthName(month)}`} className="sheet">
               <div className="flex items-center justify-between border-b border-rule px-4 py-3.5 md:px-6">
                 <h2 className="section-label">Categories</h2>
                 <span className="text-xs text-muted-foreground">
@@ -426,9 +403,8 @@ const BudgetPage: React.FC = () => {
                     month={month}
                     expanded={expandedId === budget.id}
                     chartMax={chartMax}
-                    alerts={selectedBudgetAlerts[budget.id] ?? []}
+                    alerts={budget.budgetAlerts ?? []}
                     busy={deleting === budget.id}
-                    formatMonth={formatMonth}
                     onToggle={() => show(month, expandedId === budget.id ? null : budget.id)}
                     onEdit={() => {
                       setEditingBudget(budget);
@@ -443,8 +419,8 @@ const BudgetPage: React.FC = () => {
 
             <p className="px-1 text-base text-muted-foreground">
               {overBudgets.length === 0
-                ? `Every budget is inside its amount in ${formatMonth(month)}.`
-                : `${overBudgets.length === 1 ? overBudgets[0].name : `${overBudgets.length} budgets`} went past the amount in ${formatMonth(
+                ? `Every budget is inside its amount in ${monthName(month)}.`
+                : `${overBudgets.length === 1 ? overBudgets[0].name : `${overBudgets.length} budgets`} went past the amount in ${monthName(
                     month
                   )}. ${
                     overBudgets.length === 1 && !overBudgets[0].rollover
@@ -480,10 +456,12 @@ const BudgetPage: React.FC = () => {
 
       <BudgetAlertsDialog
         budget={alertModalBudget}
-        alerts={alertModalBudget ? selectedBudgetAlerts[alertModalBudget.id] ?? [] : []}
+        alerts={budgets.find((budget) => budget.id === alertModalBudget?.id)?.budgetAlerts ?? []}
         onClose={() => setAlertModalBudget(null)}
         onAlertsChange={(budgetId, nextAlerts) =>
-          setSelectedBudgetAlerts((prev) => ({ ...prev, [budgetId]: nextAlerts }))
+          setBudgets((current) =>
+            current.map((budget) => (budget.id === budgetId ? { ...budget, budgetAlerts: nextAlerts } : budget))
+          )
         }
       />
 

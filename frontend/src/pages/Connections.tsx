@@ -70,8 +70,6 @@ const formatLastSync = (lastSyncAt: string | null) => {
   })}`;
 };
 
-const formatMask = (mask: string | null) => (mask ? `••${mask}` : '');
-
 const formatSubtype = (subtype: string) =>
   subtype && subtype !== 'unknown' ? subtype.replace(/_/g, ' ') : 'account';
 
@@ -90,7 +88,7 @@ const ConnectionsPage: React.FC = () => {
   // A failed removal stays in the dialog with the buttons, not on the page behind it.
   const [removeError, setRemoveError] = useState<string | null>(null);
 
-  const fetchItems = useCallback(async (options: { silent?: boolean } = {}) => {
+  const fetchItems = useCallback(async () => {
     try {
       setError(null);
       const response = await plaidAPI.getItems();
@@ -100,9 +98,7 @@ const ConnectionsPage: React.FC = () => {
       setError(errorMessage(err, 'Could not load your banks. Try again.'));
     } finally {
       // Only the first load shows the skeleton; a refresh keeps the cards in place.
-      if (!options.silent) {
-        setLoading(false);
-      }
+      setLoading(false);
     }
   }, []);
 
@@ -118,9 +114,7 @@ const ConnectionsPage: React.FC = () => {
       return;
     }
 
-    const timer = setInterval(() => {
-      fetchItems({ silent: true });
-    }, POLL_INTERVAL_MS);
+    const timer = setInterval(fetchItems, POLL_INTERVAL_MS);
 
     return () => clearInterval(timer);
   }, [hasSyncingItem, fetchItems]);
@@ -149,7 +143,7 @@ const ConnectionsPage: React.FC = () => {
 
   const addBankButton = (
     <PlaidLink
-      onSuccess={() => fetchItems()}
+      onSuccess={fetchItems}
       buttonText="Add bank"
       disabled={atLimit}
       className="w-full sm:w-auto"
@@ -159,19 +153,19 @@ const ConnectionsPage: React.FC = () => {
   return (
     <SidebarLayout title="Connections">
       <div className="space-y-4 md:space-y-6">
-        {error && <ErrorBanner message={error} onAction={() => fetchItems()} />}
+        {error && <ErrorBanner message={error} onAction={fetchItems} />}
 
         <section aria-label="Bank connections" className="sheet p-4 md:p-6">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="section-label">Bank connections</h2>
-            {!(loading && !data) && (
+            {!loading && (
               <span className="text-sm font-semibold tabular-nums whitespace-nowrap text-ink">
                 {used} of {limit} used
               </span>
             )}
           </div>
 
-          {loading && !data ? (
+          {loading ? (
             <div className="mt-3 space-y-2.5">
               <Skeleton className="h-2 w-full rounded-full" />
               <Skeleton className="h-11 w-full sm:w-40" />
@@ -276,10 +270,9 @@ const ConnectionsPage: React.FC = () => {
                       <PlaidLink
                         itemId={item.id}
                         buttonText="Reconnect"
-                        variant="primary"
                         size="sm"
                         className="w-full sm:w-auto"
-                        onSuccess={() => fetchItems()}
+                        onSuccess={fetchItems}
                       />
                     </div>
                   )}
@@ -305,7 +298,7 @@ const ConnectionsPage: React.FC = () => {
                           </div>
                           {account.mask && (
                             <span className="shrink-0 text-sm tabular-nums whitespace-nowrap text-muted-foreground">
-                              {formatMask(account.mask)}
+                              ••{account.mask}
                             </span>
                           )}
                         </li>

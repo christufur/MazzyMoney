@@ -34,7 +34,7 @@ router.put('/:month', async (c) => {
   const { month } = c.req.param();
   if (!isMonthKey(month)) return c.json({ error: 'Month must be YYYY-MM' }, 400);
 
-  const { note, savingsTarget, closed } = c.var.body ?? {};
+  const { note, savingsTarget, closed } = c.var.body;
   const data: { note?: string | null; savingsTarget?: number | null; closedAt?: Date | null } = {};
 
   if (note !== undefined) {

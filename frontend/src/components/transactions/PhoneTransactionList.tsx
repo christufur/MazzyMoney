@@ -15,19 +15,18 @@ export interface PaginationState {
   hasPrev: boolean;
 }
 
-interface PhoneTransactionListProps {
+/** What the phone list and the desktop table both get from the page. */
+export interface TransactionListProps {
   dayGroups: TransactionDayGroup[];
-  rowCount: number;
   pagination: PaginationState;
   loading: boolean;
   error: string | null;
   /** What to show when no row matches. */
   emptyState: React.ReactNode;
+  /** The page already names the account. */
   hideAccount: boolean;
-  selectMode: boolean;
   selected: Set<string>;
   allOnPageSelected: boolean;
-  onEnterSelectMode: () => void;
   onToggleAllOnPage: () => void;
   onToggleRow: (id: string) => void;
   onOpenDetail: (row: TransactionRow) => void;
@@ -36,13 +35,104 @@ interface PhoneTransactionListProps {
   onNextPage: () => void;
 }
 
-export const PhoneTransactionList: React.FC<PhoneTransactionListProps> = ({
+export const TransactionCount: React.FC<{ count: number; loading: boolean }> = ({ count, loading }) => (
+  <p className="text-sm text-muted-foreground">
+    {loading && count === 0 ? (
+      'Loading…'
+    ) : (
+      <>
+        <span className="font-medium text-ink">{count}</span> transaction{count === 1 ? '' : 's'}
+      </>
+    )}
+  </p>
+);
+
+/** The rows by day with their loading, error and empty states, and the page buttons below. */
+export const TransactionListBody: React.FC<
+  Pick<
+    TransactionListProps,
+    'dayGroups' | 'pagination' | 'loading' | 'error' | 'emptyState' | 'onReload' | 'onPrevPage' | 'onNextPage'
+  > & { badgeClass: string; renderRow: (row: TransactionRow) => React.ReactNode }
+> = ({
   dayGroups,
-  rowCount,
   pagination,
   loading,
   error,
   emptyState,
+  onReload,
+  onPrevPage,
+  onNextPage,
+  badgeClass,
+  renderRow,
+}) => (
+  <>
+    {loading ? (
+      <div aria-busy="true" aria-label="Loading transactions">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <div
+            key={index}
+            className="row-line last:border-b-0 flex items-center gap-3 px-4 py-3.5"
+          >
+            <Skeleton className={cn('shrink-0 rounded-full', badgeClass)} />
+            <div className="min-w-0 flex-1 space-y-2">
+              <Skeleton className="h-4 w-2/5 max-w-56" />
+              <Skeleton className="h-3 w-1/3 max-w-36" />
+            </div>
+            <Skeleton className="h-4 w-16 shrink-0" />
+          </div>
+        ))}
+      </div>
+    ) : error ? (
+      <ErrorBanner className="m-4" message={error} onAction={onReload} />
+    ) : dayGroups.length === 0 ? (
+      emptyState
+    ) : (
+      <div role="group" aria-label="Transactions">
+        {dayGroups.map(group => (
+          <div key={group.key} role="list" aria-label={group.label}>
+            <div className="border-b border-rule bg-canvas px-4 py-1.5 text-xs font-medium text-muted-foreground">
+              {group.label}
+            </div>
+            {group.rows.map(renderRow)}
+          </div>
+        ))}
+      </div>
+    )}
+
+    {!loading && !error && pagination.totalCount > 0 && (
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-rule px-4 py-3">
+        <span className="text-sm text-muted-foreground">
+          Page {pagination.currentPage} of {pagination.totalPages}
+        </span>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            className="min-w-20"
+            disabled={!pagination.hasPrev}
+            onClick={onPrevPage}
+          >
+            Prev
+          </Button>
+          <Button
+            variant="outline"
+            className="min-w-20"
+            disabled={!pagination.hasNext}
+            onClick={onNextPage}
+          >
+            Next
+          </Button>
+        </div>
+      </div>
+    )}
+  </>
+);
+
+interface PhoneTransactionListProps extends TransactionListProps {
+  selectMode: boolean;
+  onEnterSelectMode: () => void;
+}
+
+export const PhoneTransactionList: React.FC<PhoneTransactionListProps> = ({
   hideAccount,
   selectMode,
   selected,
@@ -51,10 +141,11 @@ export const PhoneTransactionList: React.FC<PhoneTransactionListProps> = ({
   onToggleAllOnPage,
   onToggleRow,
   onOpenDetail,
-  onReload,
-  onPrevPage,
-  onNextPage,
+  ...list
 }) => {
+  const { dayGroups, pagination, loading } = list;
+  const noRows = loading || dayGroups.length === 0;
+
   // Account names that two different accounts on this page share: only those rows need the digits.
   const idByName = new Map<string, string>();
   const sharedNames = new Set<string>();
@@ -73,27 +164,18 @@ export const PhoneTransactionList: React.FC<PhoneTransactionListProps> = ({
               aria-label="Select all on this page"
               checked={allOnPageSelected}
               onCheckedChange={onToggleAllOnPage}
-              disabled={loading || rowCount === 0}
+              disabled={noRows}
             />
             <span>Select all on this page</span>
           </label>
         ) : (
           <>
-            <p className="text-sm text-muted-foreground">
-              {loading && pagination.totalCount === 0 ? (
-                'Loading…'
-              ) : (
-                <>
-                  <span className="font-medium text-ink">{pagination.totalCount}</span>{' '}
-                  transaction{pagination.totalCount === 1 ? '' : 's'}
-                </>
-              )}
-            </p>
+            <TransactionCount count={pagination.totalCount} loading={loading} />
             <Button
               variant="ghost"
               size="sm"
               className="text-primary hover:text-primary"
-              disabled={loading || rowCount === 0}
+              disabled={noRows}
               onClick={onEnterSelectMode}
             >
               Select
@@ -102,75 +184,22 @@ export const PhoneTransactionList: React.FC<PhoneTransactionListProps> = ({
         )}
       </div>
 
-      {loading ? (
-        <div aria-busy="true" aria-label="Loading transactions">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <div
-              key={index}
-              className="row-line last:border-b-0 flex items-center gap-3 px-4 py-3.5"
-            >
-              <Skeleton className="size-10 shrink-0 rounded-full" />
-              <div className="min-w-0 flex-1 space-y-2">
-                <Skeleton className="h-4 w-2/5 max-w-56" />
-                <Skeleton className="h-3 w-1/3 max-w-36" />
-              </div>
-              <Skeleton className="h-4 w-16 shrink-0" />
-            </div>
-          ))}
-        </div>
-      ) : error ? (
-        <ErrorBanner className="m-4" message={error} onAction={onReload} />
-      ) : rowCount === 0 ? (
-        emptyState
-      ) : (
-        <div role="group" aria-label="Transactions">
-          {dayGroups.map(group => (
-            <div key={group.key} role="list" aria-label={group.label}>
-              <div className="border-b border-rule bg-canvas px-4 py-1.5 text-xs font-medium text-muted-foreground">
-                {group.label}
-              </div>
-              {group.rows.map(row => (
-                <PhoneTransactionRow
-                  key={row.id}
-                  row={row}
-                  hideAccount={hideAccount}
-                  showMask={sharedNames.has(row.account?.name ?? '')}
-                  selectMode={selectMode}
-                  selected={selected.has(row.id)}
-                  onSelect={() => onToggleRow(row.id)}
-                  onOpenDetail={() => onOpenDetail(row)}
-                />
-              ))}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {!loading && !error && pagination.totalCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-rule px-4 py-3">
-          <span className="text-sm text-muted-foreground">
-            Page {pagination.currentPage} of {pagination.totalPages}
-          </span>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              className="min-w-20"
-              disabled={!pagination.hasPrev || loading}
-              onClick={onPrevPage}
-            >
-              Prev
-            </Button>
-            <Button
-              variant="outline"
-              className="min-w-20"
-              disabled={!pagination.hasNext || loading}
-              onClick={onNextPage}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
-      )}
+      <TransactionListBody
+        {...list}
+        badgeClass="size-10"
+        renderRow={row => (
+          <PhoneTransactionRow
+            key={row.id}
+            row={row}
+            hideAccount={hideAccount}
+            showMask={sharedNames.has(row.account?.name ?? '')}
+            selectMode={selectMode}
+            selected={selected.has(row.id)}
+            onSelect={() => onToggleRow(row.id)}
+            onOpenDetail={() => onOpenDetail(row)}
+          />
+        )}
+      />
     </div>
   );
 };

@@ -14,10 +14,8 @@ interface CustomSankeyProps {
   /** Money kept; only a positive amount becomes the saved node. */
   savings: number;
   flows: FlowData[];
-  formatCurrency: (amount: number) => string;
   /** Left-hand node name. */
-  sourceLabel?: string;
-  className?: string;
+  sourceLabel: string;
 }
 
 const POSITIVE = "var(--positive)";
@@ -38,7 +36,6 @@ const shareOf = (value: number, total: number): number | null => {
 /** A share already in percent, or a dash when the row has no denominator. */
 const shareLabel = (percent: number | null) => {
   if (percent === null || !Number.isFinite(percent)) return "—";
-  if (percent <= 0) return "0%";
   return `${Math.round(percent)}%`;
 };
 
@@ -47,12 +44,12 @@ const NARROW_QUERY = "(max-width: 639px)";
 
 const useNarrow = () => {
   const [narrow, setNarrow] = useState(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+    if (typeof window.matchMedia !== "function") return false;
     return window.matchMedia(NARROW_QUERY).matches;
   });
 
   useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    if (typeof window.matchMedia !== "function") return;
     const query = window.matchMedia(NARROW_QUERY);
     const update = () => setNarrow(query.matches);
     update();
@@ -74,9 +71,7 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
   income,
   savings,
   flows,
-  formatCurrency = money,
-  sourceLabel = "Income",
-  className = "",
+  sourceLabel,
 }) => {
   const svgRef = useRef<SVGSVGElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -135,30 +130,24 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
     const rightEdge = Math.max(leftGutter + 120, innerWidth - rightGutter);
 
     /** 1. Nodes: where the money came from, where it went, and what stayed. */
-    type NodeDatum = { id: string; name: string; kind: "source" | "category" | "saved" };
+    type NodeDatum = { name: string; kind: "source" | "category" | "saved" };
     type LinkDatum = { source: number; target: number; value: number; kind: "spend" | "saved" };
 
-    const source: NodeDatum = { id: "__source", name: sourceLabel, kind: "source" };
-    const categories: NodeDatum[] = drawn.map((flow) => ({
-      id: flow.category,
-      name: flow.category,
-      kind: "category",
-    }));
-    const saved: NodeDatum[] = kept > 0 ? [{ id: "__saved", name: "Saved", kind: "saved" }] : [];
-    const nodes: NodeDatum[] = [source, ...categories, ...saved];
+    const nodes: NodeDatum[] = [
+      { name: sourceLabel, kind: "source" },
+      ...drawn.map((flow) => ({ name: flow.category, kind: "category" as const })),
+      ...(kept > 0 ? [{ name: "Saved", kind: "saved" as const }] : []),
+    ];
 
     /** 2. Links. The source carries the sum of what leaves it, so the bands add up. */
-    const indexOf = new Map(nodes.map((node, index) => [node.id, index]));
     const links: LinkDatum[] = [
-      ...drawn.map((flow) => ({
+      ...drawn.map((flow, index) => ({
         source: 0,
-        target: indexOf.get(flow.category)!,
+        target: index + 1,
         value: flow.amount,
         kind: "spend" as const,
       })),
-      ...(kept > 0
-        ? [{ source: 0, target: indexOf.get("__saved")!, value: kept, kind: "saved" as const }]
-        : []),
+      ...(kept > 0 ? [{ source: 0, target: drawn.length + 1, value: kept, kind: "saved" as const }] : []),
     ];
 
     /** 3. Layout, with the label gutters reserved in the extent. */
@@ -170,10 +159,7 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
         [rightEdge, innerHeight - 16],
       ]);
 
-    const { nodes: layoutNodes, links: layoutLinks } = sankeyGen({
-      nodes: nodes.map((node) => ({ ...node })),
-      links: links.map((link) => ({ ...link })),
-    });
+    const { nodes: layoutNodes, links: layoutLinks } = sankeyGen({ nodes, links });
 
     const g = svg.append("g");
 
@@ -234,7 +220,7 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
         node,
         y: center,
         name: String(node.name ?? ""),
-        detail: `${formatCurrency(value)} · ${shareLabel(shareOf(value, total))}`,
+        detail: `${money(value)} · ${shareLabel(shareOf(value, total))}`,
       };
     });
 
@@ -285,11 +271,11 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
       .attr("font-size", 12)
       .attr("data-role", "label-detail")
       .text((row: any) => row.detail);
-  }, [narrow, income, kept, drawn, formatCurrency, sourceLabel, width, height]);
+  }, [narrow, income, kept, drawn, sourceLabel, width, height]);
 
   if (drawn.length === 0 && kept <= 0) {
     return (
-      <div ref={boxRef} className={className}>
+      <div ref={boxRef}>
         <p className="text-base text-muted-foreground">No cash flow to show for this period.</p>
       </div>
     );
@@ -297,31 +283,27 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
 
   // Phone: one stacked bar showing spent vs saved instead of repeating the category list.
   if (narrow) {
-    const total = finite(income) > 0 ? finite(income) : spent + kept;
     const barTotal = spent + kept;
-    const spentBarWidth = kept <= 0 ? 100 : barTotal > 0 ? (spent / barTotal) * 100 : 0;
-    const savedBarWidth = kept <= 0 ? 0 : barTotal > 0 ? (kept / barTotal) * 100 : 0;
-    const spentShare = shareOf(spent, total);
-    const savedShare = shareOf(kept, total);
+    const total = finite(income) > 0 ? finite(income) : barTotal;
 
     return (
-      <div ref={boxRef} className={className} data-testid="cash-flow-summary">
+      <div ref={boxRef} data-testid="cash-flow-summary">
         <div
           className="flex h-4 w-full overflow-hidden rounded-full bg-muted"
           aria-hidden
         >
-          {spentBarWidth > 0 && (
+          {spent > 0 && (
             <span
               data-bar-fill="spending"
               className="block h-4 bg-ink"
-              style={{ width: `${spentBarWidth}%` }}
+              style={{ width: `${(spent / barTotal) * 100}%` }}
             />
           )}
-          {savedBarWidth > 0 && (
+          {kept > 0 && (
             <span
               data-bar-fill="saved"
               className="block h-4 bg-positive"
-              style={{ width: `${savedBarWidth}%` }}
+              style={{ width: `${(kept / barTotal) * 100}%` }}
             />
           )}
         </div>
@@ -330,20 +312,20 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
             <span className="size-2.5 shrink-0 rounded-sm bg-ink" aria-hidden />
             <span className="min-w-0 flex-1 text-ink">Spent</span>
             <span className="shrink-0 whitespace-nowrap font-medium tabular-nums text-ink">
-              {formatCurrency(spent)}
+              {money(spent)}
             </span>
             <span className="w-10 shrink-0 whitespace-nowrap text-right text-sm tabular-nums text-muted-foreground">
-              {shareLabel(spentShare)}
+              {shareLabel(shareOf(spent, total))}
             </span>
           </li>
           <li className="flex items-center gap-2.5">
             <span className="size-2.5 shrink-0 rounded-sm bg-positive" aria-hidden />
             <span className="min-w-0 flex-1 text-ink">Saved</span>
             <span className="shrink-0 whitespace-nowrap font-medium tabular-nums text-ink">
-              {formatCurrency(kept)}
+              {money(kept)}
             </span>
             <span className="w-10 shrink-0 whitespace-nowrap text-right text-sm tabular-nums text-muted-foreground">
-              {shareLabel(savedShare)}
+              {shareLabel(shareOf(kept, total))}
             </span>
           </li>
         </ul>
@@ -352,7 +334,7 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
   }
 
   return (
-    <div ref={boxRef} className={className}>
+    <div ref={boxRef}>
       <svg
         ref={svgRef}
         data-testid="cash-flow-diagram"

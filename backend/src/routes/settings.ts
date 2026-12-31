@@ -35,9 +35,6 @@ const SELECT = {
   notifyBills: true,
 } as const;
 
-/** A JSON body sent by this page, or a form value; `undefined` when the field is absent. */
-const present = (value: unknown) => value !== undefined;
-
 function parseTopic(value: unknown): ValidationResult<string | null> {
   if (value === null) {
     return { ok: true, value: null };
@@ -81,6 +78,15 @@ function parseToggle(value: unknown, name: string): ValidationResult<boolean> {
   return { ok: true, value };
 }
 
+/** One check per field a PUT may change. */
+const PARSERS: Record<keyof NotificationSettings, (value: unknown) => ValidationResult<unknown>> = {
+  ntfyTopic: parseTopic,
+  notifyLargeOver: (value) => parseAmount(value, 'Large charge amount'),
+  notifyWeekly: (value) => parseToggle(value, 'notifyWeekly'),
+  notifyLowBalance: (value) => parseAmount(value, 'Low balance amount'),
+  notifyBills: (value) => parseToggle(value, 'notifyBills'),
+};
+
 const serialize = (user: NotificationSettings) => ({
   ...user,
   serverConfigured: isNtfyConfigured(),
@@ -120,44 +126,13 @@ router.put('/notifications', async (c) => {
     const body = c.var.body ?? {};
     const changes: Partial<NotificationSettings> = {};
 
-    if (present(body.ntfyTopic)) {
-      const topic = parseTopic(body.ntfyTopic);
-      if (!topic.ok) {
-        return c.json({ error: topic.error }, 400);
+    for (const [field, parse] of Object.entries(PARSERS)) {
+      if (body[field] === undefined) continue;
+      const parsed = parse(body[field]);
+      if (!parsed.ok) {
+        return c.json({ error: parsed.error }, 400);
       }
-      changes.ntfyTopic = topic.value;
-    }
-
-    if (present(body.notifyLargeOver)) {
-      const amount = parseAmount(body.notifyLargeOver, 'Large charge amount');
-      if (!amount.ok) {
-        return c.json({ error: amount.error }, 400);
-      }
-      changes.notifyLargeOver = amount.value;
-    }
-
-    if (present(body.notifyWeekly)) {
-      const weekly = parseToggle(body.notifyWeekly, 'notifyWeekly');
-      if (!weekly.ok) {
-        return c.json({ error: weekly.error }, 400);
-      }
-      changes.notifyWeekly = weekly.value;
-    }
-
-    if (present(body.notifyLowBalance)) {
-      const amount = parseAmount(body.notifyLowBalance, 'Low balance amount');
-      if (!amount.ok) {
-        return c.json({ error: amount.error }, 400);
-      }
-      changes.notifyLowBalance = amount.value;
-    }
-
-    if (present(body.notifyBills)) {
-      const bills = parseToggle(body.notifyBills, 'notifyBills');
-      if (!bills.ok) {
-        return c.json({ error: bills.error }, 400);
-      }
-      changes.notifyBills = bills.value;
+      Object.assign(changes, { [field]: parsed.value });
     }
 
     if (Object.keys(changes).length === 0) {

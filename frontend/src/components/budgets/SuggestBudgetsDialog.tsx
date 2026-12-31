@@ -21,13 +21,11 @@ import { moneyWhole } from '@/lib/money';
 interface SuggestionDraft {
   category: string;
   average: number;
-  suggested: number;
-  monthsWithSpending: number;
   checked: boolean;
   amount: string;
 }
 
-export interface SuggestBudgetsDialogProps {
+interface SuggestBudgetsDialogProps {
   open: boolean;
   startMonth: string;
   onClose: () => void;
@@ -70,10 +68,11 @@ export const SuggestBudgetsDialog: React.FC<SuggestBudgetsDialogProps> = ({
         if (!active) return;
         setMonths(response.months ?? []);
         setRows(
-          (response.suggestions ?? []).map((suggestion) => ({
-            ...suggestion,
+          (response.suggestions ?? []).map(({ category, average, suggested }) => ({
+            category,
+            average,
             checked: true,
-            amount: String(suggestion.suggested),
+            amount: String(suggested),
           }))
         );
       } catch (err: any) {
@@ -124,7 +123,6 @@ export const SuggestBudgetsDialog: React.FC<SuggestBudgetsDialogProps> = ({
     setCreating(true);
     setRowErrors({});
 
-    let created = 0;
     const createdCategories: string[] = [];
     const failures: Record<string, string> = {};
 
@@ -137,7 +135,6 @@ export const SuggestBudgetsDialog: React.FC<SuggestBudgetsDialogProps> = ({
           rollover,
           startMonth,
         });
-        created += 1;
         createdCategories.push(row.category);
       } catch (err: any) {
         failures[row.category] =
@@ -146,6 +143,7 @@ export const SuggestBudgetsDialog: React.FC<SuggestBudgetsDialogProps> = ({
     }
 
     setCreating(false);
+    const created = createdCategories.length;
 
     if (created > 0) {
       await onCreated(createdCategories);

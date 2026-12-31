@@ -61,7 +61,7 @@
     <!-- Bookmark ribbon tucked at bottom spine, resting cleanly on the desk plane -->
     <path d="M271 420 L271 447 L280 440 L289 447 L289 420 Z" fill="#a34f2c" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
 
-    <!-- Left page: clean ledger rows echoing public/icon.svg -->
+    <!-- Left page: clean ledger rows echoing public/favicon.svg -->
     <rect x="146" y="166" width="58" height="10" rx="5" fill="#dfe8e2"/>
     <line x1="146" y1="190" x2="262" y2="190" stroke="#e4e0d6" stroke-width="2"/>
 

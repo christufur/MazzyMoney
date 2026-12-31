@@ -93,34 +93,17 @@ describe('AnalyticsService transaction date bucketing', () => {
     expect(utcMidnight.getUTCDate()).toBe(1);
   });
 
-  it('counts a 2025-09-01 (UTC) transaction as Monday in getSpendingByDayOfWeek', async () => {
-    await createTransaction({
-      amount: 42,
-      date: new Date(Date.UTC(2025, 8, 1)),
-      primaryCategory: 'Groceries'
-    });
+  it('monthly-trends counts a transaction on the 1st (UTC) in that month, not the one before', async () => {
+    const now = new Date();
+    const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    await createTransaction({ amount: 42, date: first, primaryCategory: 'Groceries' });
 
-    const days = await AnalyticsService.getSpendingByDayOfWeek(userId);
-    const monday = days.find(day => day.day === 'Monday');
-    const sunday = days.find(day => day.day === 'Sunday');
+    const response = await request(app)
+      .get('/api/transactions/monthly-trends?months=2')
+      .set('Authorization', `Bearer ${jwt.sign({ userId }, process.env.JWT_SECRET!)}`);
 
-    expect(monday).toMatchObject({ totalSpent: 42, transactionCount: 1 });
-    expect(sunday).toMatchObject({ totalSpent: 0, transactionCount: 0 });
-  });
-
-  it('counts a 2025-09-01 (UTC) transaction in September of getMonthlySummary', async () => {
-    await createTransaction({
-      amount: 42,
-      date: new Date(Date.UTC(2025, 8, 1)),
-      primaryCategory: 'Groceries'
-    });
-
-    const summary = await AnalyticsService.getMonthlySummary(userId, 2025);
-    const september = summary.find(month => month.month === 9);
-    const august = summary.find(month => month.month === 8);
-
-    expect(september).toMatchObject({ month: 9, expenses: 42, topCategory: 'Groceries' });
-    expect(august).toMatchObject({ month: 8, expenses: 0 });
+    const month = first.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+    expect(response.body).toEqual([expect.objectContaining({ month, expenses: 42 })]);
   });
 
   it('getSpendingInsights compares the current month so far with the same days last month', async () => {

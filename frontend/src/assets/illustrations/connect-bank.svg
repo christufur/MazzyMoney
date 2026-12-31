@@ -52,7 +52,7 @@
     <!-- Bottom home pill -->
     <rect x="177" y="139" width="20" height="3" rx="1.5" fill="#c9c4b8"/>
 
-    <!-- Mini ledger sheet inside screen (matching public/icon.svg) -->
+    <!-- Mini ledger sheet inside screen (matching public/favicon.svg) -->
     <rect x="166" y="53" width="42" height="73" rx="6" fill="#ffffff" stroke="#e4e0d6" stroke-width="1.5"/>
     <rect x="172" y="62" width="15" height="5" rx="2.5" fill="#c9c4b8"/>
     <rect x="191" y="62" width="11" height="5" rx="2.5" fill="#22252b"/>

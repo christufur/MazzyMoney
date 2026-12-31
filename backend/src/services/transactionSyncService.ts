@@ -8,9 +8,10 @@
 // `categorySource` is the hard rule (H8): a USER or RULE category is never overwritten here. Only
 // rows Plaid categorises itself (source PLAID) are re-categorised when Plaid sends a change.
 //
-// Cost rules (PROJECT_OVERVIEW.md 6.5): only `/transactions/sync` and `/accounts/get`.
+// Cost rules (PROJECT_OVERVIEW.md 6.5): only `/transactions/sync` and `/accounts/get`, plus one free
+// `/institutions/get_by_id` per Item for its logo.
 
-import { CountryCode } from 'plaid';
+import { CountryCode, type AccountBase } from 'plaid';
 import { prisma } from '../lib/prisma';
 import { plaidClient, plaidErrorCode } from '../lib/plaid';
 import { categorize, ruleMatches, type RuleLike } from './categorizer';
@@ -59,25 +60,25 @@ type PlaidTransactionLike = {
 
 type RemovedTransactionLike = { transaction_id: string };
 
-export type SyncItemResult =
+type SyncItemResult =
   | { skipped: true }
   | { success: true; added: number; modified: number; removed: number }
   | { success: false; error: string };
 
-export interface SyncedItem {
+interface SyncedItem {
   itemId: string;
   institutionName: string;
   result: SyncItemResult;
 }
 
-export interface UserSyncResult {
+interface UserSyncResult {
   userId: string;
   items: SyncedItem[];
 }
 
-export type SyncStatusName = 'NEVER_SYNCED' | 'SYNCING' | 'TOKEN_EXPIRED' | 'ERROR' | 'SYNCED';
+type SyncStatusName = 'NEVER_SYNCED' | 'SYNCING' | 'TOKEN_EXPIRED' | 'ERROR' | 'SYNCED';
 
-export interface SyncStatusPayload {
+interface SyncStatusPayload {
   connected: boolean;
   status: SyncStatusName;
   lastSyncAt: Date | null;
@@ -120,13 +121,17 @@ export class TransactionSyncService {
     }
 
     try {
-      const { accountIdByPlaidId, balances } = await this.syncAccounts(item);
+      // Amounts are null when that push is off.
+      const alerts = await prisma.user.findUnique({
+        where: { id: item.userId },
+        select: { notifyLowBalance: true, notifyLargeOver: true },
+      });
+      const { accountIdByPlaidId, balances } = await this.syncAccounts(item, alerts?.notifyLowBalance ?? null);
       const rules: RuleLike[] = await prisma.rule.findMany({ where: { userId: item.userId } });
-      const threshold = await this.largeChargeThreshold(item.userId);
 
       const updates = await this.pullUpdates(item);
 
-      const added = await this.applyAdded(item.userId, updates.added, accountIdByPlaidId, rules, threshold);
+      const added = await this.applyAdded(item.userId, updates.added, accountIdByPlaidId, rules, alerts?.notifyLargeOver ?? null);
       const modified = await this.applyModified(item.userId, updates.modified, accountIdByPlaidId, rules);
       const removed = await this.applyRemoved(item.userId, updates.removed);
       await this.matchTransfers(item.userId, rules);
@@ -319,60 +324,25 @@ export class TransactionSyncService {
     return this.syncUser(userId);
   }
 
-  /**
-   * `/accounts/get` once per Item, then upsert the accounts and remember their balances.
-   * Same ownership rule as the connections route: a row owned by another user is never taken over.
-   */
-  private static async syncAccounts(item: PlaidItem) {
+  /** `/accounts/get` once per Item, then upsert the accounts and remember their balances. */
+  private static async syncAccounts(item: PlaidItem, lowLimit: number | null) {
     const response = await plaidClient.accountsGet({ access_token: item.accessToken });
 
     const accountIdByPlaidId = new Map<string, string>();
     const balances: Array<{ accountId: string; balance: number }> = [];
-    const user = await prisma.user.findUnique({
-      where: { id: item.userId },
-      select: { notifyLowBalance: true },
-    });
-    const lowLimit = user?.notifyLowBalance ?? null;
 
     for (const plaidAccount of response.data.accounts) {
-      const accountFields = {
-        plaidItemId: item.id,
-        name: plaidAccount.name,
-        officialName: plaidAccount.official_name ?? null,
-        type: plaidAccount.type,
-        subtype: plaidAccount.subtype ?? 'unknown',
-        mask: plaidAccount.mask ?? null,
-        currentBalance: roundCents(plaidAccount.balances.current ?? 0),
-        availableBalance: plaidAccount.balances.available ?? null,
-        creditLimit: plaidAccount.balances.limit ?? null,
-        isLiability: plaidAccount.type === 'credit' || plaidAccount.type === 'loan',
-        isActive: true,
-      };
-
-      const existing = await prisma.account.findUnique({
-        where: { plaidAccountId: plaidAccount.account_id },
-      });
-
-      // plaidAccountId is unique across the table, so a collision means someone else's row.
-      if (existing && existing.userId !== item.userId) {
+      const stored = await storePlaidAccount(item.userId, item.id, plaidAccount);
+      if (!stored) {
         console.warn(
           `Skipping Plaid account ${plaidAccount.account_id}: it belongs to another user`
         );
         continue;
       }
-
-      const account = existing
-        ? await prisma.account.update({ where: { id: existing.id }, data: accountFields })
-        : await prisma.account.create({
-            data: {
-              plaidAccountId: plaidAccount.account_id,
-              userId: item.userId,
-              ...accountFields,
-            },
-          });
+      const { account, previous } = stored;
 
       // Right after the store: a later sync failure would otherwise lose the crossing for good.
-      await this.announceLowBalance(account, existing?.availableBalance ?? null, lowLimit);
+      await this.announceLowBalance(account, previous?.availableBalance ?? null, lowLimit);
 
       accountIdByPlaidId.set(plaidAccount.account_id, account.id);
       balances.push({ accountId: account.id, balance: account.currentBalance });
@@ -509,10 +479,7 @@ export class TransactionSyncService {
         const displayName = displayNameFor(transaction, categorized);
 
         // A USER/RULE category survives the pending -> posted hand-off.
-        const keepCategory =
-          carried && (carried.categorySource === 'USER' || carried.categorySource === 'RULE')
-            ? carried
-            : null;
+        const keepCategory = carried?.categorySource !== 'PLAID' ? carried : null;
 
         if (!existing) {
           creates.push({
@@ -808,12 +775,10 @@ export class TransactionSyncService {
     if (logos.size === 0) return;
 
     try {
-      const names = [...logos.keys()];
-      const urls = names.map((name) => logos.get(name)!);
       await prisma.$executeRaw`
         INSERT INTO "merchant_logos" ("userId", "name", "url")
         SELECT ${userId}, u.name, u.url
-        FROM UNNEST(${names}::text[], ${urls}::text[]) AS u(name, url)
+        FROM UNNEST(${[...logos.keys()]}::text[], ${[...logos.values()]}::text[]) AS u(name, url)
         ON CONFLICT ("userId", "name") DO UPDATE SET "url" = EXCLUDED."url"
       `;
     } catch (error) {
@@ -826,7 +791,8 @@ export class TransactionSyncService {
    * Returns '' when Plaid has no logo so it is not asked again, or undefined on error/skip.
    */
   private static async fetchInstitutionLogo(item: PlaidItem): Promise<string | undefined> {
-    if (!isPlaidInstitutionId(item.institutionId)) {
+    // Real Plaid ids start with `ins_`; legacy rows can hold 'unknown'.
+    if (!/^ins_\S+/.test(item.institutionId.trim())) {
       return undefined;
     }
 
@@ -846,19 +812,6 @@ export class TransactionSyncService {
     }
   }
 
-  /**
-   * The user's "tell me about charges over this" amount, or null when the pushes are off.
-   */
-  private static async largeChargeThreshold(userId: string): Promise<number | null> {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { notifyLargeOver: true },
-    });
-
-    const threshold = user?.notifyLargeOver;
-    return typeof threshold === 'number' && Number.isFinite(threshold) ? threshold : null;
-  }
-
   private static categorizePlaidTransaction(
     transaction: PlaidTransactionLike,
     accountId: string,
@@ -870,7 +823,7 @@ export class TransactionSyncService {
       {
         name: transaction.name,
         merchantName: transaction.merchant_name ?? null,
-        amount: roundCents(transaction.amount),
+        amount: cents(transaction.amount),
         accountId,
         pfcPrimary: pfc?.primary ?? null,
         pfcDetailed: pfc?.detailed ?? null,
@@ -878,6 +831,31 @@ export class TransactionSyncService {
       rules
     );
   }
+}
+
+/** Upserts one Plaid account, or returns null when the row belongs to another user: it is never taken over. */
+export async function storePlaidAccount(userId: string, plaidItemId: string, plaidAccount: AccountBase) {
+  const fields = {
+    plaidItemId,
+    name: plaidAccount.name,
+    officialName: plaidAccount.official_name ?? null,
+    type: plaidAccount.type,
+    subtype: plaidAccount.subtype ?? 'unknown',
+    mask: plaidAccount.mask ?? null,
+    currentBalance: cents(plaidAccount.balances.current ?? 0),
+    availableBalance: plaidAccount.balances.available ?? null,
+    creditLimit: plaidAccount.balances.limit ?? null,
+    isLiability: plaidAccount.type === 'credit' || plaidAccount.type === 'loan',
+    isActive: true,
+  };
+  const previous = await prisma.account.findUnique({ where: { plaidAccountId: plaidAccount.account_id } });
+  // plaidAccountId is unique across the table, so a collision means someone else's row.
+  if (previous && previous.userId !== userId) return null;
+
+  const account = previous
+    ? await prisma.account.update({ where: { id: previous.id }, data: fields })
+    : await prisma.account.create({ data: { plaidAccountId: plaidAccount.account_id, userId, ...fields } });
+  return { account, previous };
 }
 
 /**
@@ -945,7 +923,7 @@ function plaidFields(transaction: PlaidTransactionLike, accountId: string) {
     accountId,
     name: transaction.name,
     merchantName: transaction.merchant_name ?? null,
-    amount: roundCents(transaction.amount),
+    amount: cents(transaction.amount),
     date: new Date(transaction.date),
     authorizedDate: transaction.authorized_date ? new Date(transaction.authorized_date) : null,
     pending: transaction.pending ?? false,
@@ -960,13 +938,8 @@ function plaidFields(transaction: PlaidTransactionLike, accountId: string) {
   };
 }
 
-/** Money stays Float in the schema, so every stored amount is rounded to cents. */
-function isOlderThanReviewWindow(date: Date, now: Date = new Date()): boolean {
+export function isOlderThanReviewWindow(date: Date, now: Date = new Date()): boolean {
   return date.getTime() < startOfUtcDay(now).getTime() - REVIEW_WINDOW_DAYS * 24 * 60 * 60 * 1000;
-}
-
-function roundCents(amount: number): number {
-  return Math.round(amount * 100) / 100;
 }
 
 function startOfUtcDay(now: Date = new Date()): Date {
@@ -1001,9 +974,4 @@ function isHttpsUrl(value: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** Real Plaid institution ids start with `ins_`; skips legacy `'unknown'` or synthetic ids. */
-function isPlaidInstitutionId(institutionId: string | null | undefined): boolean {
-  return typeof institutionId === 'string' && /^ins_\S+/.test(institutionId.trim());
 }

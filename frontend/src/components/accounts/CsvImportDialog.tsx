@@ -30,7 +30,7 @@ import {
 } from '@/components/ui/select';
 import { money } from '@/lib/money';
 
-const errorMessage = (err: any, fallback = 'Something went wrong. Try again.') => {
+export const errorMessage = (err: any, fallback = 'Something went wrong. Try again.') => {
   const serverError = err?.response?.data?.error;
   return typeof serverError === 'string' && serverError.trim() ? serverError : fallback;
 };
@@ -38,7 +38,7 @@ const errorMessage = (err: any, fallback = 'Something went wrong. Try again.') =
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The header cells of the file, so "Other bank" can offer them as columns. */
-export const csvHeaderRow = (csv: string): string[] => {
+const csvHeaderRow = (csv: string): string[] => {
   const line = csv.split(/\r?\n/, 1)[0] ?? '';
   const cells: string[] = [];
   let cell = '';
@@ -83,16 +83,13 @@ const EMPTY_COLUMNS: ColumnMap = { date: '', description: '', amount: '', mercha
 /** A first guess from common header names; every guess is a Select the user can change. */
 const guessColumns = (headers: string[]): ColumnMap => {
   const find = (...needles: string[]) =>
-    headers.find((header) => {
-      const lower = header.trim().toLowerCase();
-      return needles.some((needle) => lower === needle || lower.includes(needle));
-    }) ?? '';
+    headers.find((header) => needles.some((needle) => header.toLowerCase().includes(needle))) ?? '';
 
   return {
     date: find('transaction date', 'date', 'posted'),
     description: find('description', 'name', 'memo', 'payee', 'details'),
     amount: find('amount', 'debit', 'charge'),
-    merchant: find('merchant', 'payee') || '',
+    merchant: find('merchant', 'payee'),
   };
 };
 
@@ -270,8 +267,6 @@ export const CsvImportDialog: React.FC<{
     </div>
   );
 
-  const previewRows = preview?.preview.slice(0, 5) ?? [];
-
   return (
     <>
       <Button variant="ghost" size="sm" className="px-2.5 text-ink" onClick={() => setOpen(true)}>
@@ -363,7 +358,7 @@ export const CsvImportDialog: React.FC<{
                     ? 'Nothing to import in this file.'
                     : `${count(preview.total, 'transaction')} ready to import.`}
                 </p>
-                {previewRows.length > 0 && (
+                {preview.preview.length > 0 && (
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[280px] border-collapse text-sm">
                       <thead className="sr-only">
@@ -374,7 +369,7 @@ export const CsvImportDialog: React.FC<{
                         </tr>
                       </thead>
                       <tbody>
-                        {previewRows.map((row, index) => (
+                        {preview.preview.map((row, index) => (
                           <tr
                             key={`${row.date}-${row.description}-${index}`}
                             className="row-line last:border-b-0"
@@ -399,11 +394,6 @@ export const CsvImportDialog: React.FC<{
                       </tbody>
                     </table>
                   </div>
-                )}
-                {preview.preview.length > previewRows.length && (
-                  <p className="border-t border-rule px-3 py-2 text-xs text-muted-foreground">
-                    First {previewRows.length} of {preview.preview.length} rows shown.
-                  </p>
                 )}
               </div>
             )}

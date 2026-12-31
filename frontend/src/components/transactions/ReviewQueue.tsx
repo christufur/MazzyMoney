@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { categoryAPI, transactionAPI, type TransactionChanges } from '../../services/api';
+import { transactionAPI, type TransactionChanges } from '../../services/api';
 import caughtUpImage from '@/assets/illustrations/caught-up.svg';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { ErrorBanner } from '@/components/shared/ErrorBanner';
@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
-import { toast } from 'sonner';
+import { toast, type ExternalToast } from 'sonner';
 import { ReviewCard } from './ReviewCard';
 import { REVIEW_GRID, TransactionRowView } from './TransactionRowView';
 import { RowToggle } from './RowToggle';
@@ -20,14 +20,8 @@ import type { TransactionRow } from './transaction';
 const PAGE_SIZE = 50;
 /** Ask for the next page while there are still this many rows ahead. */
 const PREFETCH_AT = 3;
-const REVIEW_UNDO_TOAST_ID = 'review-undo';
 const LOAD_ERROR =
   'Could not load the review queue. Check that the server is running, then try again.';
-
-interface ReviewQueueProps {
-  /** Called when the last card of the queue is answered. */
-  onFinished?: () => void;
-}
 
 /**
  * The daily habit, one transaction at a time.
@@ -36,7 +30,7 @@ interface ReviewQueueProps {
  * "Looks right" is a single tap and swiping either way is free. On a desktop the
  * same queue is the ruled list, moved with J and K and answered with Enter.
  */
-export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
+export const ReviewQueue: React.FC<{ categories: string[] }> = ({ categories }) => {
   const phone = usePhoneLayout();
 
   const [rows, setRows] = useState<TransactionRow[]>([]);
@@ -48,7 +42,6 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [categories, setCategories] = useState<string[]>([]);
   const [editingNote, setEditingNote] = useState<string | null>(null);
 
   /** The card the reader is on; null means the first one. */
@@ -61,21 +54,6 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
   const found = cursorId ? rows.findIndex(row => row.id === cursorId) : 0;
   const index = found < 0 ? 0 : found;
   const current = rows[index] ?? null;
-
-  useEffect(() => {
-    let active = true;
-    categoryAPI
-      .getAll()
-      .then(response => {
-        if (active) setCategories(response.categories ?? []);
-      })
-      .catch(() => {
-        // The selector loads its own list if the page could not preload one.
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   /**
    * Answered rows leave the server's list, so "page 2" moves while the reader works. The rows
@@ -182,6 +160,11 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
     setAnswered(value => value + 1);
   };
 
+  const undoToast: ExternalToast = {
+    id: 'review-undo',
+    ...(phone && { position: 'top-center', style: { marginTop: '3rem' } }),
+  };
+
   const undoConfirm = async (row: TransactionRow, at: number) => {
     try {
       await transactionAPI.update(row.id, { reviewed: false });
@@ -196,11 +179,7 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
       setCursorId(row.id);
       setAnswered(value => Math.max(0, value - 1));
     } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Could not undo that. Try again.', {
-        id: REVIEW_UNDO_TOAST_ID,
-        position: phone ? 'top-center' : undefined,
-        style: phone ? { marginTop: '3rem' } : undefined,
-      });
+      toast.error(err.response?.data?.error || 'Could not undo that. Try again.', undoToast);
     }
   };
 
@@ -216,15 +195,9 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
       setCursorId(nextAfter(at));
       setAnswered(value => value + 1);
       toast(`${displayNameOf(row)} marked reviewed`, {
-        id: REVIEW_UNDO_TOAST_ID,
-        position: phone ? 'top-center' : undefined,
-        style: phone ? { marginTop: '3rem' } : undefined,
-        action: {
-          label: 'Undo',
-          onClick: () => undoConfirm(row, at),
-        },
+        ...undoToast,
+        action: { label: 'Undo', onClick: () => undoConfirm(row, at) },
       });
-      if (rows.length === 1 && !hasMore) onFinished?.();
     } catch (err: any) {
       answeredIds.current.delete(row.id);
       setActionError(err.response?.data?.error || 'Could not mark this reviewed. Try again.');
@@ -289,12 +262,9 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  const caughtUp = !loading && !error && rows.length === 0;
-  const progress = useMemo(() => {
-    if (total === 0) return 'Loading the queue…';
-    return `${Math.min(answered + 1, total)} of ${total}`;
-  }, [answered, total]);
-  const progressPercent = total > 0 ? Math.min(100, Math.round((Math.min(answered + 1, total) / total) * 100)) : 0;
+  const position = Math.min(answered + 1, total);
+  const progress = total === 0 ? 'Loading the queue…' : `${position} of ${total}`;
+  const progressPercent = total > 0 ? Math.round((position / total) * 100) : 0;
 
   if (loading || (rows.length === 0 && hasMore && !error)) {
     return (
@@ -311,7 +281,7 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
     return <ErrorBanner className="flex" message={error} onAction={reload} />;
   }
 
-  if (caughtUp) {
+  if (rows.length === 0) {
     return (
       <EmptyState
         className="sheet"
@@ -371,9 +341,7 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
         <div
           role="list"
           aria-label="Transactions to review"
-          className={cn(
-            phone ? 'flex w-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain' : 'block'
-          )}
+          className={phone ? 'flex w-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain' : undefined}
         >
           {rows.map((row, rowIndex) => {
             const isCurrent = rowIndex === index;
@@ -446,5 +414,3 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
     </div>
   );
 };
-
-export default ReviewQueue;

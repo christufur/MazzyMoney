@@ -36,7 +36,6 @@ interface Summary {
 interface CategoryRow {
   category: string;
   amount: number;
-  transactionCount?: number;
 }
 
 interface TrendRow {
@@ -329,7 +328,6 @@ const InsightsPage: React.FC = () => {
   const savingsLine = (() => {
     if (summary.income <= 0) return null;
     const rate = (net / summary.income) * 100;
-    if (!Number.isFinite(rate)) return null;
     return rate >= 0
       ? `You kept ${Math.round(rate)}% of your income.`
       : `Spending was ${Math.round(Math.abs(rate))}% more than income.`;
@@ -396,7 +394,6 @@ const InsightsPage: React.FC = () => {
     () =>
       insights
         .filter((insight) => Number.isFinite(insight.change) && Math.abs(insight.change) >= 0.01)
-        .slice()
         .sort((a, b) => Math.abs(b.change) - Math.abs(a.change)),
     [insights]
   );
@@ -408,8 +405,18 @@ const InsightsPage: React.FC = () => {
 
   const topMerchants = useMemo(() => merchants.slice(0, 10), [merchants]);
   const phoneMerchants = showAllMerchants ? topMerchants : topMerchants.slice(0, 5);
-  const leftMerchants = topMerchants.slice(0, 5);
-  const rightMerchants = topMerchants.slice(5, 10);
+  const merchantList = (rows: Merchant[], className?: string) => (
+    <ul className={className}>
+      {rows.map((merchant) => (
+        <MerchantRow
+          key={merchant.name}
+          merchant={merchant}
+          from={periodRange.dateFrom}
+          to={periodRange.dateTo}
+        />
+      ))}
+    </ul>
+  );
 
   return (
     <SidebarLayout title="Reports">
@@ -658,7 +665,6 @@ const InsightsPage: React.FC = () => {
                   income={net < 0 ? summary.expenses : summary.income}
                   savings={saved}
                   flows={flows}
-                  formatCurrency={money}
                   sourceLabel={net < 0 ? 'Spending' : 'Income'}
                 />
                 {net < 0 && (
@@ -688,16 +694,7 @@ const InsightsPage: React.FC = () => {
               <p className="text-base text-muted-foreground">No merchant spending recorded yet.</p>
             ) : phone ? (
               <>
-                <ul>
-                  {phoneMerchants.map((merchant) => (
-                    <MerchantRow
-                      key={merchant.name}
-                      merchant={merchant}
-                      from={periodRange.dateFrom}
-                      to={periodRange.dateTo}
-                    />
-                  ))}
-                </ul>
+                {merchantList(phoneMerchants)}
                 {topMerchants.length > 5 && (
                   <Button
                     variant="ghost"
@@ -708,40 +705,13 @@ const InsightsPage: React.FC = () => {
                   </Button>
                 )}
               </>
-            ) : rightMerchants.length > 0 ? (
+            ) : topMerchants.length > 5 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 md:gap-x-8">
-                <ul>
-                  {leftMerchants.map((merchant) => (
-                    <MerchantRow
-                      key={merchant.name}
-                      merchant={merchant}
-                      from={periodRange.dateFrom}
-                      to={periodRange.dateTo}
-                    />
-                  ))}
-                </ul>
-                <ul className="border-t border-rule md:border-t-0">
-                  {rightMerchants.map((merchant) => (
-                    <MerchantRow
-                      key={merchant.name}
-                      merchant={merchant}
-                      from={periodRange.dateFrom}
-                      to={periodRange.dateTo}
-                    />
-                  ))}
-                </ul>
+                {merchantList(topMerchants.slice(0, 5))}
+                {merchantList(topMerchants.slice(5), 'border-t border-rule md:border-t-0')}
               </div>
             ) : (
-              <ul>
-                {leftMerchants.map((merchant) => (
-                  <MerchantRow
-                    key={merchant.name}
-                    merchant={merchant}
-                    from={periodRange.dateFrom}
-                    to={periodRange.dateTo}
-                  />
-                ))}
-              </ul>
+              merchantList(topMerchants)
             )}
           </ReportCard>
         </div>

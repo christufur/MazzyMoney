@@ -369,12 +369,6 @@ describe('Reports page', () => {
     unmount();
 
     vi.clearAllMocks();
-    getTransactions.mockResolvedValue(listResponse(5000, 2200));
-    getSpendingByCategory.mockResolvedValue(categoryRows);
-    getMonthlyTrends.mockResolvedValue(trends);
-    getInsights.mockResolvedValue({ insights: [] });
-    getMerchants.mockResolvedValue({ merchants: [] });
-
     renderPage('/insights?range=bogus');
     await screen.findByTestId('category-ledger');
 

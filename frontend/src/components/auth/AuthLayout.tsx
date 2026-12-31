@@ -13,7 +13,7 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ children, title, footer 
     <main className="flex flex-col justify-center px-5 py-8 md:py-12">
       <div className="mx-auto w-full max-w-sm">
         <p className="flex items-center gap-3 text-lg font-semibold text-ink">
-          <img src="/icon.svg" alt="" width={44} height={44} className="size-11 rounded-md border border-rule" />
+          <img src="/favicon.svg" alt="" width={44} height={44} className="size-11 rounded-md border border-rule" />
           Mazzy Money
         </p>
         <img src={welcome} alt="" width={172} height={140} className="mx-auto h-24 w-auto md:h-[140px] lg:hidden" />

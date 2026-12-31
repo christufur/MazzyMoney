@@ -140,11 +140,6 @@ export const authAPI = {
     });
     return response.data;
   },
-
-  getCurrentUser: async () => {
-    const response = await api.get('/api/auth/me');
-    return response.data;
-  },
 };
 
 export interface PlaidAccountSummary {
@@ -390,11 +385,6 @@ export interface AccountListItem {
   isLiability: boolean;
 }
 
-export interface BalanceSnapshotPoint {
-  date: string;
-  balance: number;
-}
-
 /** Apple Card exports its own columns; every other bank is mapped by hand. */
 export type CsvImportFormat = 'apple-card' | 'generic';
 
@@ -471,15 +461,6 @@ export const accountAPI = {
     return response.data;
   },
 
-  /** Rename a manual account or change its kind/liability flag. */
-  updateManual: async (
-    id: string,
-    account: { name?: string; kind?: ManualAccountKind; isLiability?: boolean }
-  ): Promise<{ account: AccountListItem }> => {
-    const response = await api.put(`/api/accounts/manual/${id}`, account);
-    return response.data;
-  },
-
   /**
    * Set a balance. Today's date also updates the account; a past date back-fills
    * the snapshot used by the net-worth chart.
@@ -495,11 +476,6 @@ export const accountAPI = {
 
   deleteManual: async (id: string): Promise<void> => {
     await api.delete(`/api/accounts/manual/${id}`);
-  },
-
-  getManualHistory: async (id: string): Promise<{ snapshots: BalanceSnapshotPoint[] }> => {
-    const response = await api.get(`/api/accounts/manual/${id}/history`);
-    return response.data;
   },
 
   /**
@@ -544,10 +520,6 @@ export interface NetWorthResponse {
     liabilities: number;
     netWorth: number;
   };
-  change: {
-    amount: number;
-    percent: number | null;
-  };
   points: NetWorthPoint[];
   accounts: NetWorthAccount[];
   /** The first real snapshot day; earlier points are worked back from transactions. Null when none are. */
@@ -573,9 +545,6 @@ api.interceptors.request.use(
       console.log('🚀 API Request:', config.method?.toUpperCase(), config.url, config.params || config.data);
     }
     return config;
-  },
-  (error) => {
-    return Promise.reject(error);
   }
 );
 
@@ -604,48 +573,11 @@ api.interceptors.response.use(
   }
 );
 
-// Utility function to build query parameters for date ranges
-export const buildDateRangeParams = (range: string) => {
-  const now = new Date();
-  const params: { dateFrom?: string; dateTo?: string } = {};
-
-  switch (range) {
-    case '7d':
-      params.dateFrom = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      break;
-    case '30d':
-      params.dateFrom = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      break;
-    case '90d':
-      params.dateFrom = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      break;
-    case '1y':
-      params.dateFrom = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      break;
-    case 'ytd':
-      params.dateFrom = `${now.getFullYear()}-01-01`;
-      break;
-    case 'mtd':
-      params.dateFrom = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-      break;
-  }
-
-  params.dateTo = now.toISOString().split('T')[0];
-  return params;
-};
-
 export const analyticsAPI = {
   /** Money out for each day in the range; days without spending are absent. */
   getDailySpending: async (range: { dateFrom: string; dateTo: string }): Promise<{ date: string; amount: number }[]> => {
     const response = await api.get('/api/analytics/daily-spending', { params: range });
     return response.data.days;
-  },
-
-  getTrends: async (months?: number) => {
-    const response = await api.get('/api/analytics/trends', {
-      params: { months }
-    });
-    return response.data;
   },
 
   getInsights: async () => {
@@ -660,23 +592,6 @@ export const analyticsAPI = {
     });
     return response.data;
   },
-
-  getDayOfWeekPatterns: async () => {
-    const response = await api.get('/api/analytics/day-of-week');
-    return response.data;
-  },
-
-  getMonthlySummary: async (year?: number) => {
-    const response = await api.get('/api/analytics/monthly-summary', {
-      params: { year }
-    });
-    return response.data;
-  },
-
-  getForecast: async () => {
-    const response = await api.get('/api/analytics/forecast');
-    return response.data;
-  }
 };
 
 export const budgetAPI = {
@@ -704,11 +619,6 @@ export const budgetAPI = {
 
   deleteBudget: async (id: string): Promise<void> => {
     await api.delete(`/api/budgets/${id}`);
-  },
-
-  getAlerts: async (budgetId: string): Promise<{ alerts: BudgetAlert[] }> => {
-    const response = await api.get(`/api/budgets/${budgetId}/alerts`);
-    return response.data;
   },
 
   createAlert: async (budgetId: string, alertData: BudgetAlertRequest): Promise<{ alert: BudgetAlert }> => {

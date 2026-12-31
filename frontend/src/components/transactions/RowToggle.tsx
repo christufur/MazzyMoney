@@ -7,7 +7,6 @@ interface RowToggleProps {
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   variant?: 'pill' | 'row';
-  className?: string;
 }
 
 /**
@@ -21,7 +20,6 @@ export const RowToggle: React.FC<RowToggleProps> = ({
   onChange,
   disabled,
   variant = 'pill',
-  className,
 }) => {
   if (variant === 'row') {
     return (
@@ -31,10 +29,7 @@ export const RowToggle: React.FC<RowToggleProps> = ({
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={cn(
-          'flex min-h-11 w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-base text-ink transition-colors hover:bg-canvas disabled:opacity-50',
-          className
-        )}
+        className="flex min-h-11 w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-base text-ink transition-colors hover:bg-canvas disabled:opacity-50"
       >
         <span className="font-normal">{label}</span>
         <span
@@ -64,8 +59,7 @@ export const RowToggle: React.FC<RowToggleProps> = ({
       onClick={() => onChange(!checked)}
       className={cn(
         'inline-flex items-center gap-1.5 rounded-full border border-rule bg-card px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:text-ink disabled:opacity-50',
-        checked && 'border-primary bg-primary-tint text-primary hover:text-primary',
-        className
+        checked && 'border-primary bg-primary-tint text-primary hover:text-primary'
       )}
     >
       <span aria-hidden className={cn('size-1.5 rounded-full bg-input', checked && 'bg-primary')} />

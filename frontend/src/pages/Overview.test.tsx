@@ -3,7 +3,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { vi, beforeEach, describe, it, expect } from 'vitest';
 import type { ReactNode } from 'react';
 import Overview from './Overview';
-import { accountAPI, analyticsAPI, budgetAPI, monthNoteAPI, networthAPI, recurringAPI, transactionAPI } from '../services/api';
+import { analyticsAPI, budgetAPI, monthNoteAPI, networthAPI, recurringAPI, transactionAPI } from '../services/api';
 
 vi.mock('../contexts/AuthContext', () => ({
   useAuth: () => ({ logout: vi.fn(), user: null }),
@@ -11,7 +11,6 @@ vi.mock('../contexts/AuthContext', () => ({
 }));
 
 vi.mock('../services/api', () => ({
-  accountAPI: { getAccounts: vi.fn() },
   analyticsAPI: { getDailySpending: vi.fn() },
   budgetAPI: { getBudgets: vi.fn() },
   networthAPI: { get: vi.fn() },
@@ -28,7 +27,6 @@ vi.mock('../services/api', () => ({
 const getTransactions = vi.mocked(transactionAPI.getTransactions);
 
 beforeEach(() => {
-  vi.mocked(accountAPI.getAccounts).mockResolvedValue({ connected: true, accounts: [] } as any);
   vi.mocked(analyticsAPI.getDailySpending).mockResolvedValue([]);
   vi.mocked(budgetAPI.getBudgets).mockResolvedValue({
     month: '2026-11',
@@ -37,21 +35,14 @@ beforeEach(() => {
   } as any);
   vi.mocked(networthAPI.get).mockResolvedValue({
     current: { assets: 0, liabilities: 0, netWorth: 0 },
-    change: { amount: 0, percent: null },
     points: [],
     accounts: [],
   } as any);
   vi.mocked(recurringAPI.getAll).mockResolvedValue({ series: [], monthlyTotal: 0, upcoming: [] } as any);
-  vi.mocked(transactionAPI.getSyncStatus).mockResolvedValue({ connected: false, status: 'ACTIVE', lastSyncAt: null } as any);
+  vi.mocked(transactionAPI.getSyncStatus).mockResolvedValue({ connected: true, status: 'SYNCED', lastSyncAt: null } as any);
   vi.mocked(transactionAPI.getReviewCount).mockResolvedValue({ count: 0 });
 
   // The month's figures, then the review panel: the queue request is the one with `reviewed: false`.
-  getTransactions.mockResolvedValue({
-    transactions: [],
-    pagination: { currentPage: 1, totalPages: 0, totalCount: 0, hasNext: false, hasPrev: false },
-    summary: { income: 0, expenses: 0, netAmount: 0, totalTransactions: 0 },
-  } as any);
-
   getTransactions.mockImplementation(async (params: any) => {
     const total = params?.reviewed === false ? 4 : 0;
     return {
@@ -245,7 +236,7 @@ describe('Overview', () => {
   });
 
   it('asks a new user to connect a bank instead of showing $0 cards', async () => {
-    vi.mocked(accountAPI.getAccounts).mockResolvedValue({ connected: false, accounts: [] } as any);
+    vi.mocked(transactionAPI.getSyncStatus).mockResolvedValue({ connected: false, status: 'NEVER_SYNCED', lastSyncAt: null } as any);
     render(
       <MemoryRouter initialEntries={['/overview']}>
         <Overview />
@@ -258,10 +249,9 @@ describe('Overview', () => {
   });
 
   it('shows the normal dashboard to a user with only a manual account', async () => {
-    vi.mocked(accountAPI.getAccounts).mockResolvedValue({ connected: false, accounts: [] } as any);
+    vi.mocked(transactionAPI.getSyncStatus).mockResolvedValue({ connected: false, status: 'NEVER_SYNCED', lastSyncAt: null } as any);
     vi.mocked(networthAPI.get).mockResolvedValue({
       current: { assets: 500, liabilities: 0, netWorth: 500 },
-      change: { amount: 0, percent: null },
       points: [],
       accounts: [
         { id: 'm-1', name: 'Cash', type: 'cash', isManual: true, isLiability: false, balance: 500, mask: null, institutionName: null },

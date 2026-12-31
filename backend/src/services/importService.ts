@@ -8,7 +8,7 @@
 //
 // Duplicates: `importHash` = sha256(accountId|date|amount|description), unique per account
 // (`@@unique([accountId, importHash])`), so importing the same file twice skips every row that is
-// already there. Two identical purchases in one file also collapse to one row by design.
+// already there. Identical purchases in one file are numbered, so each keeps its own row.
 //
 // No Plaid calls, no dependencies: the CSV parser below is small and RFC-4180 shaped (quoted
 // fields, doubled quotes inside quotes, CRLF or LF line endings, a BOM at the start).
@@ -17,25 +17,25 @@ import { createHash } from 'node:crypto';
 import { prisma } from '../lib/prisma';
 import { CATEGORIES } from './categories';
 import { categorize, type RuleLike } from './categorizer';
+import { cents } from './analyticsService';
+import { isOlderThanReviewWindow } from './transactionSyncService';
 import type { Prisma } from '../../prisma/generated/prisma';
 
 /** The request body is capped at 6 MB in the route, so the file itself can be 5 MB. */
-export const MAX_CSV_BYTES = 5 * 1024 * 1024;
-export const MAX_DATA_ROWS = 5000;
+const MAX_CSV_BYTES = 5 * 1024 * 1024;
+const MAX_DATA_ROWS = 5000;
 const MERCHANT_MAX_LENGTH = 300;
 /** How many parsed rows a dry run previews. */
-export const PREVIEW_SIZE = 5;
+const PREVIEW_SIZE = 5;
 const INSERT_BATCH_SIZE = 500;
-// Same window as the Plaid sync: the review queue is for what is new, not for last quarter.
-const REVIEW_WINDOW_DAYS = 14;
 
-export const IMPORT_NOTE =
+const IMPORT_NOTE =
   'The account balance is left alone: an import adds transactions only. ' +
   'Use "Update balance" to set what the account shows today.';
 
-export type ImportFormat = 'apple-card' | 'generic';
+type ImportFormat = 'apple-card' | 'generic';
 
-export interface ImportMapping {
+interface ImportMapping {
   date: string;
   description: string;
   amount: string;
@@ -45,13 +45,13 @@ export interface ImportMapping {
   negateAmount?: boolean;
 }
 
-export interface ImportRowError {
+interface ImportRowError {
   /** 1-based line in the CSV, so the header is line 1 and the first data row is line 2. */
   row: number;
   message: string;
 }
 
-export interface ImportPreviewRow {
+interface ImportPreviewRow {
   /** 1-based CSV line the row came from, so the page can point back at the file. */
   row: number;
   /** YYYY-MM-DD (UTC). */
@@ -64,7 +64,7 @@ export interface ImportPreviewRow {
   isTransfer: boolean;
 }
 
-export interface ImportPreview {
+interface ImportPreview {
   dryRun: true;
   /** Up to the first five rows that would be imported, in file order. */
   preview: ImportPreviewRow[];
@@ -76,7 +76,7 @@ export interface ImportPreview {
   note: string;
 }
 
-export interface ImportApplied {
+interface ImportApplied {
   dryRun: false;
   imported: number;
   skipped: number;
@@ -89,7 +89,7 @@ export interface ImportApplied {
   note: string;
 }
 
-export interface ImportRequest {
+interface ImportRequest {
   userId: string;
   accountId: string;
   csv: unknown;
@@ -98,7 +98,7 @@ export interface ImportRequest {
   dryRun?: boolean;
 }
 
-export type ImportOutcome =
+type ImportOutcome =
   | { ok: true; body: ImportPreview | ImportApplied }
   | { ok: false; status: number; error: string; errors?: ImportRowError[] };
 
@@ -261,16 +261,9 @@ export class ImportService {
       select: { importHash: true },
     });
     const existingHashes = new Set(existing.map((row) => row.importHash));
-    const seen = new Set<string>();
 
     // A row already imported (same file again, or an overlapping statement) is skipped.
-    const toInsert = candidates.filter((candidate) => {
-      if (existingHashes.has(candidate.importHash) || seen.has(candidate.importHash)) {
-        return false;
-      }
-      seen.add(candidate.importHash);
-      return true;
-    });
+    const toInsert = candidates.filter((candidate) => !existingHashes.has(candidate.importHash));
     const duplicates = candidates.length - toInsert.length;
 
     if (request.dryRun === true) {
@@ -399,7 +392,7 @@ function toPreviewRow(row: Candidate): ImportPreviewRow {
 }
 
 /** sha256 of account + date + amount + description: the same purchase hashes the same every time. */
-export function hashRow(accountId: string, dateKey: string, amount: number, description: string): string {
+function hashRow(accountId: string, dateKey: string, amount: number, description: string): string {
   return createHash('sha256')
     .update(`${accountId}|${dateKey}|${amount.toFixed(2)}|${description}`)
     .digest('hex');
@@ -412,7 +405,7 @@ export function hashRow(accountId: string, dateKey: string, amount: number, desc
  * newlines, and `""` for a literal quote), and both CRLF and LF end a record. A leading BOM is
  * dropped, because Excel writes one and it would otherwise hide inside the first header name.
  */
-export function parseCsv(input: string): CsvRecord[] {
+function parseCsv(input: string): CsvRecord[] {
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
   const records: CsvRecord[] = [];
   let fields: string[] = [];
@@ -553,7 +546,7 @@ function parseRows(
       dateKey: formatDateOnly(date),
       description,
       merchant: merchant === '' ? null : merchant,
-      amount: roundCents(storedAmount),
+      amount: cents(storedAmount),
       csvCategory: isPayment ? 'Transfer' : categoryFromFile(csvCategory),
       isPayment,
     });
@@ -575,7 +568,7 @@ function categoryFromFile(value: string): string | null {
 }
 
 /** Strict `MM/DD/YYYY` or `YYYY-MM-DD` at UTC midnight; null for anything that is not a real date. */
-export function parseImportDate(value: string): Date | null {
+function parseImportDate(value: string): Date | null {
   const trimmed = value.trim();
   const slash = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
   if (slash) {
@@ -590,7 +583,8 @@ export function parseImportDate(value: string): Date | null {
   return null;
 }
 
-function utcDate(year: number, month: number, day: number): Date | null {
+/** UTC midnight of a real calendar day, else null. */
+export function utcDate(year: number, month: number, day: number): Date | null {
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
   const date = new Date(Date.UTC(year, month - 1, day));
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
@@ -603,7 +597,7 @@ function utcDate(year: number, month: number, day: number): Date | null {
  * `-12.34`, `12.34`, `$1,234.56`, `(12.34)` for negative, and a leading minus or trailing `-`.
  * Anything else is null, so the row is reported instead of stored as 0.
  */
-export function parseAmount(value: string): number | null {
+function parseAmount(value: string): number | null {
   let text = value.trim().replace(/[\s$]/g, '');
   if (text === '') return null;
 
@@ -759,20 +753,8 @@ function parseMapping(value: unknown): MappingLookup {
 
 // --- Small helpers --------------------------------------------------------
 
-function roundCents(amount: number): number {
-  return Math.round(amount * 100) / 100;
-}
-
 function formatDateOnly(date: Date): string {
   return date.toISOString().slice(0, 10);
-}
-
-function startOfUtcDay(now: Date = new Date()): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-}
-
-function isOlderThanReviewWindow(date: Date, now: Date = new Date()): boolean {
-  return date.getTime() < startOfUtcDay(now).getTime() - REVIEW_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 }
 
 function formatMegabytes(bytes: number): string {

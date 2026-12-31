@@ -23,10 +23,19 @@ const positiveInt = (value: unknown, fallback: number): number => {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 };
 
-const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
-
 const isCategory = (value: unknown): value is string =>
   typeof value === 'string' && (CATEGORIES as readonly string[]).includes(value);
+
+/** Copies the row switches that were sent into `data`; returns an error text when one is not a boolean. */
+function readFlags(body: any, data: Record<string, unknown>): string | null {
+  for (const field of ['reviewed', 'hidden', 'isTransfer']) {
+    const value = body[field];
+    if (value === undefined) continue;
+    if (typeof value !== 'boolean') return `${field} must be true or false`;
+    data[field] = value;
+  }
+  return null;
+}
 
 /**
  * GET /api/transactions
@@ -227,7 +236,7 @@ router.get('/sync-status', async (c) => {
 router.put('/bulk', async (c) => {
   try {
     const userId = c.var.user.id;
-    const { ids, category, reviewed, hidden, isTransfer } = c.var.body ?? {};
+    const { ids, category } = c.var.body;
 
     if (
       !Array.isArray(ids) ||
@@ -253,18 +262,9 @@ router.put('/bulk', async (c) => {
       if (category === 'Transfer') data.isTransfer = true;
     }
 
-    const flags: Array<[string, unknown]> = [
-      ['reviewed', reviewed],
-      ['hidden', hidden],
-      ['isTransfer', isTransfer],
-    ];
-
-    for (const [field, value] of flags) {
-      if (value === undefined) continue;
-      if (!isBoolean(value)) {
-        return c.json({ error: `${field} must be true or false` }, 400);
-      }
-      data[field] = value;
+    const flagError = readFlags(c.var.body, data);
+    if (flagError) {
+      return c.json({ error: flagError }, 400);
     }
 
     if (Object.keys(data).length === 0) {
@@ -333,7 +333,7 @@ router.post('/clean-names', async (c) => {
 
 /**
  * PUT /api/transactions/:id/category
- * Update transaction category and learn from correction
+ * Update transaction category
  */
 router.put('/:id/category', async (c) => {
   try {
@@ -440,21 +440,11 @@ router.put('/:id', async (c) => {
   try {
     const { id } = c.req.param();
     const userId = c.var.user.id;
-    const { reviewed, hidden, isTransfer } = c.var.body ?? {};
 
     const data: any = {};
-    const flags: Array<[string, unknown]> = [
-      ['reviewed', reviewed],
-      ['hidden', hidden],
-      ['isTransfer', isTransfer],
-    ];
-
-    for (const [field, value] of flags) {
-      if (value === undefined) continue;
-      if (!isBoolean(value)) {
-        return c.json({ error: `${field} must be true or false` }, 400);
-      }
-      data[field] = value;
+    const flagError = readFlags(c.var.body, data);
+    if (flagError) {
+      return c.json({ error: flagError }, 400);
     }
 
     if (Object.keys(data).length === 0) {

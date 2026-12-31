@@ -17,7 +17,7 @@ import { moneyWhole } from '@/lib/money';
  * one field that must be easy to copy onto a phone and hard to guess.
  */
 
-export interface NotificationSettings {
+interface NotificationSettings {
   ntfyTopic: string | null;
   notifyLargeOver: number | null;
   notifyLowBalance: number | null;
@@ -28,7 +28,7 @@ export interface NotificationSettings {
   serverUrl: string | null;
 }
 
-export interface TestResult {
+interface TestResult {
   sent: boolean;
   reason?: string;
 }
@@ -37,12 +37,10 @@ export interface TestResult {
 const REASON_TEXT: Record<string, string> = {
   'not-configured': 'This server has no NTFY_URL yet, so nothing can be sent.',
   'no-topic': 'Add a topic and save before sending a test.',
-  duplicate: 'This notification was already sent.',
   'send-failed': 'The ntfy server did not accept the push. Check that it is running.',
   error: 'The push could not be sent. Check the server logs.',
 };
 
-/** Kept in the page: `services/api.ts` is shared with other agents right now. */
 const notificationAPI = {
   get: async (): Promise<NotificationSettings> => {
     const response = await api.get('/api/settings/notifications');
@@ -65,18 +63,7 @@ const TOPIC_BODY_LENGTH = 12;
 
 /** `mazzy-` plus twelve random characters: the shape ntfy topics like and people can read out. */
 const generateTopic = (): string => {
-  const bytes = new Uint8Array(TOPIC_BODY_LENGTH);
-
-  if (typeof globalThis.crypto?.getRandomValues === 'function') {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    // Only reachable on an old runtime; the topic still needs to be unguessable enough
-    // to keep a household's pushes off a shared server.
-    for (let index = 0; index < bytes.length; index++) {
-      bytes[index] = Math.floor(Math.random() * 256);
-    }
-  }
-
+  const bytes = crypto.getRandomValues(new Uint8Array(TOPIC_BODY_LENGTH));
   const body = Array.from(bytes, (byte) => TOPIC_ALPHABET[byte % TOPIC_ALPHABET.length]).join('');
   return `mazzy-${body}`;
 };

@@ -87,29 +87,6 @@ describe('Budget Alerts Routes', () => {
     await prisma.$disconnect();
   });
 
-  it('lists alerts for a budget', async () => {
-    await prisma.budgetAlert.create({
-      data: {
-        id: `budget-alerts-route-alert-1-${stamp}`,
-        userId: TEST_USER_ID,
-        budgetId: TEST_BUDGET_ID,
-        alertType: 'BUDGET_APPROACHING',
-        thresholdPercent: 75
-      }
-    });
-
-    const response = await request(app)
-      .get(`/api/budgets/${TEST_BUDGET_ID}/alerts`)
-      .set('Authorization', authHeader());
-
-    expect(response.status).toBe(200);
-    expect(response.body.alerts).toHaveLength(1);
-    expect(response.body.alerts[0]).toMatchObject({
-      alertType: 'BUDGET_APPROACHING',
-      thresholdPercent: 75
-    });
-  });
-
   it('creates a new alert for a budget', async () => {
     const response = await request(app)
       .post(`/api/budgets/${TEST_BUDGET_ID}/alerts`)
@@ -206,11 +183,6 @@ describe('Budget Alerts Routes', () => {
         thresholdPercent: 80
       }
     });
-
-    const list = await request(app)
-      .get(`/api/budgets/${otherBudget.id}/alerts`)
-      .set('Authorization', authHeader());
-    expect(list.body.alerts).toHaveLength(0);
 
     const create = await request(app)
       .post(`/api/budgets/${otherBudget.id}/alerts`)

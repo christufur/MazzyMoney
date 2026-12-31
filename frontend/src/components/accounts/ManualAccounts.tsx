@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { accountAPI } from '../../services/api';
 import type { AccountListItem, ManualAccountKind } from '../../services/api';
-import { CsvImportDialog } from './CsvImportDialog';
+import { CsvImportDialog, errorMessage } from './CsvImportDialog';
 import { ErrorBanner } from '@/components/shared/ErrorBanner';
 import { IconBadge } from '@/components/shared/IconBadge';
 import { Button } from '@/components/ui/button';
@@ -65,11 +65,6 @@ const signedBalance = (account: AccountListItem) => {
 };
 
 const todayIsoDate = () => new Date().toISOString().slice(0, 10);
-
-const errorMessage = (err: any, fallback = 'Something went wrong. Try again.') => {
-  const serverError = err?.response?.data?.error;
-  return typeof serverError === 'string' && serverError.trim() ? serverError : fallback;
-};
 
 interface RowProps {
   account: AccountListItem;
@@ -302,10 +297,6 @@ const ManualAccounts: React.FC = () => {
         isLiability,
       });
       setAddOpen(false);
-      setName('');
-      setKind('retirement');
-      setBalance('');
-      setIsLiability(false);
       await fetchManualAccounts();
     } catch (err: any) {
       setFormError(errorMessage(err));

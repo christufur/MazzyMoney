@@ -113,6 +113,21 @@ const renderPage = (route = '/transactions') =>
     </MemoryRouter>
   );
 
+const withPhoneViewport = async (run: () => Promise<void>) => {
+  const original = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as any;
+  try {
+    await run();
+  } finally {
+    window.matchMedia = original;
+  }
+};
+
 /**
  * The filters and the bulk category picker are shadcn selects, so open and choose like a
  * reader. Radix positions its listbox from a measurement pass, and the first open of a
@@ -255,18 +270,11 @@ describe('Transactions page', () => {
   });
 
   it('shows account digits on a phone row only when two accounts share a name', async () => {
-    const original = window.matchMedia;
-    window.matchMedia = ((query: string) => ({
-      matches: true,
-      media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    })) as any;
     const on = (id: string, name: string, mask: string) => ({
       account: { id, name, mask, type: 'credit', subtype: 'credit card' },
     });
 
-    try {
+    await withPhoneViewport(async () => {
       getTransactions.mockResolvedValue(
         pageResponse({
           transactions: [
@@ -283,9 +291,7 @@ describe('Transactions page', () => {
       expect(screen.queryByText('••3333')).not.toBeInTheDocument();
       // A screen reader still hears the full account.
       expect(screen.getByText('Savings ••3333')).toHaveClass('sr-only');
-    } finally {
-      window.matchMedia = original;
-    }
+    });
   });
 
   it('shows Pending, and only repeats Transfer when the category does not already say it', async () => {
@@ -751,19 +757,7 @@ describe('Review mode', () => {
   });
 
   it('lays the queue out as one snapping card per screen on a phone', async () => {
-    const original = window.matchMedia;
-    window.matchMedia = ((query: string) => ({
-      matches: true,
-      media: query,
-      onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
-      dispatchEvent: () => false,
-    })) as any;
-
-    try {
+    await withPhoneViewport(async () => {
       getTransactions.mockResolvedValue(reviewPage() as any);
       renderPage('/transactions?review=1');
 
@@ -788,32 +782,11 @@ describe('Review mode', () => {
       expect(scrolled).toHaveBeenLastCalledWith(1);
       fireEvent.click(within(cards[1]).getByRole('button', { name: 'Skip' }));
       expect(scrolled).toHaveBeenLastCalledWith(0);
-    } finally {
-      window.matchMedia = original;
-    }
+    });
   });
 });
 
 describe('Day grouping and phone layout', () => {
-  const withPhoneViewport = async (run: () => Promise<void>) => {
-    const original = window.matchMedia;
-    window.matchMedia = ((query: string) => ({
-      matches: true,
-      media: query,
-      onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
-      dispatchEvent: () => false,
-    })) as any;
-    try {
-      await run();
-    } finally {
-      window.matchMedia = original;
-    }
-  };
-
   it('groups rows by day with Today, Yesterday, weekday dates, and prior years', async () => {
     const now = new Date();
     const todayIso = now.toISOString();

@@ -252,3 +252,6 @@ backups/
 .gstack/
 # Review screenshots contain real account data
 .impeccable/review/
+# Notes and plans stay local; only the READMEs are shared
+*.md
+!README.md

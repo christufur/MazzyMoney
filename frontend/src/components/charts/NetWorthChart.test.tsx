@@ -36,7 +36,6 @@ const chooseRange = (name: string) => fireEvent.click(screen.getByRole('button',
 
 const response = (overrides: Partial<NetWorthResponse> = {}): NetWorthResponse => ({
   current: { assets: 30000, liabilities: 22000, netWorth: 8000 },
-  change: { amount: 1500.5, percent: 23.08 },
   points: [
     { date: '2025-01-01', assets: 29000, liabilities: 22500.5, netWorth: 6499.5 },
     { date: '2025-02-01', assets: 29500, liabilities: 22300, netWorth: 7200 },
@@ -158,51 +157,9 @@ describe('NetWorthChart', () => {
   });
 
   it('groups accounts by type with subtotals, largest group first', async () => {
-    getNetWorth.mockResolvedValue(
-      response({
-        accounts: [
-          {
-            id: 'acct-checking',
-            name: 'Everyday Checking',
-            type: 'depository',
-            isManual: false,
-            isLiability: false,
-            balance: 5000,
-            mask: '1111',
-            institutionName: 'Chase',
-            availableBalance: null,
-            lastSyncAt: null,
-            needsLogin: false,
-          },
-          {
-            id: 'acct-savings',
-            name: 'High-Yield Savings',
-            type: 'depository',
-            isManual: false,
-            isLiability: false,
-            balance: 7000,
-            mask: '1111',
-            institutionName: 'Chase',
-            availableBalance: null,
-            lastSyncAt: null,
-            needsLogin: false,
-          },
-          {
-            id: 'acct-401k',
-            name: 'Fidelity 401(k)',
-            type: 'retirement',
-            isManual: true,
-            isLiability: false,
-            balance: 25000,
-            mask: null,
-            institutionName: null,
-            availableBalance: null,
-            lastSyncAt: null,
-            needsLogin: false,
-          },
-        ],
-      })
-    );
+    const [checking, retirement] = response().accounts;
+    const savings = { ...checking, id: 'acct-savings', name: 'High-Yield Savings', balance: 7000 };
+    getNetWorth.mockResolvedValue(response({ accounts: [checking, savings, retirement] }));
 
     renderChart();
 
@@ -233,7 +190,6 @@ describe('NetWorthChart', () => {
   it('shows a negative change in ink with a minus sign', async () => {
     getNetWorth.mockResolvedValue(
       response({
-        change: { amount: -250.25, percent: -3.03 },
         points: [
           { date: '2025-01-01', assets: 30250.25, liabilities: 22000, netWorth: 8250.25 },
           { date: '2025-03-01', assets: 30000, liabilities: 22000, netWorth: 8000 },
@@ -303,7 +259,6 @@ describe('NetWorthChart', () => {
     getNetWorth.mockResolvedValue(
       response({
         current: { assets: 0, liabilities: 0, netWorth: 0 },
-        change: { amount: 0, percent: null },
         points: [],
       })
     );
@@ -328,7 +283,6 @@ describe('NetWorthChart', () => {
   it('ignores leading $0 days and says when history starts', async () => {
     getNetWorth.mockResolvedValue(
       response({
-        change: { amount: 8000, percent: null },
         points: [
           { date: '2025-01-01', assets: 0, liabilities: 0, netWorth: 0 },
           { date: '2025-03-01', assets: 30000, liabilities: 22000, netWorth: 8000 },

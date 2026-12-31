@@ -55,44 +55,37 @@ const toDate = (value: string) => {
 
 const utcDayKey = (date: Date) => date.toISOString().slice(0, 10);
 
-/** Calendar day key in UTC ("2026-12-14"), matching how transaction dates are stored. */
-export const dayKey = (value: string) => {
-  const date = toDate(value);
-  return date ? utcDayKey(date) : 'unknown';
-};
+/** Dates are stored as UTC days, so they are always read back in UTC. */
+const formatUtcDay = (date: Date, options: Intl.DateTimeFormatOptions = {}) =>
+  date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC', ...options });
+
+/** The year, only when it is not this one, so an old row cannot be misread. */
+const otherYear = (date: Date): Intl.DateTimeFormatOptions =>
+  date.getUTCFullYear() === new Date().getUTCFullYear() ? {} : { year: 'numeric' };
 
 /** Section header for a day group: "Today", "Yesterday", or "Mon, Dec 14" (+ year if another year). */
-export const dayGroupLabel = (value: string, now: Date = new Date()) => {
-  const date = toDate(value);
-  if (!date) return 'Unknown date';
-
+const dayGroupLabel = (date: Date) => {
   const key = utcDayKey(date);
-  const todayKey = utcDayKey(now);
-  if (key === todayKey) return 'Today';
+  const now = new Date();
+  if (key === utcDayKey(now)) return 'Today';
 
-  const yesterday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
-  if (key === utcDayKey(yesterday)) return 'Yesterday';
+  now.setUTCDate(now.getUTCDate() - 1);
+  if (key === utcDayKey(now)) return 'Yesterday';
 
-  const sameYear = date.getUTCFullYear() === now.getUTCFullYear();
-  return date.toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  });
+  return formatUtcDay(date, { weekday: 'short', ...otherYear(date) });
 };
 
 /** Groups consecutive rows sharing the same calendar day without reordering the API response. */
-export const groupRowsByDay = (rows: TransactionRow[], now: Date = new Date()): TransactionDayGroup[] => {
+export const groupRowsByDay = (rows: TransactionRow[]): TransactionDayGroup[] => {
   const groups: TransactionDayGroup[] = [];
   for (const row of rows) {
-    const key = dayKey(row.date);
+    const date = toDate(row.date);
+    const key = date ? utcDayKey(date) : 'unknown';
     const current = groups[groups.length - 1];
-    if (current && current.key === key) {
+    if (current?.key === key) {
       current.rows.push(row);
     } else {
-      groups.push({ key, label: dayGroupLabel(row.date, now), rows: [row] });
+      groups.push({ key, label: date ? dayGroupLabel(date) : 'Unknown date', rows: [row] });
     }
   }
   return groups;
@@ -101,33 +94,18 @@ export const groupRowsByDay = (rows: TransactionRow[], now: Date = new Date()): 
 /** Dates read "Nov 2"; a row from another year carries its year so it cannot be misread. */
 export const shortDay = (value: string) => {
   const date = toDate(value);
-  if (!date) return '';
-  const sameYear = date.getUTCFullYear() === new Date().getUTCFullYear();
-  return date.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  });
+  return date ? formatUtcDay(date, otherYear(date)) : '';
 };
 
 /** Full date for detail headers: "Mon, Dec 14, 2026". */
 export const longDay = (value: string) => {
   const date = toDate(value);
-  if (!date) return '';
-  return date.toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
+  return date ? formatUtcDay(date, { weekday: 'short', year: 'numeric' }) : '';
 };
 
 export const dayMonth = (value: string) => {
   const date = toDate(value);
-  if (!date) return '';
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return date ? formatUtcDay(date) : '';
 };
 
 /** Row money: the API stores money out as a positive amount, so out is a true minus. */
