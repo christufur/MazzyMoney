@@ -1,8 +1,9 @@
-import { moneyWhole } from './money';
+import { moneyWhole, wholeDiff } from './money';
 
 export interface ReflectionInput {
   isCurrentMonth: boolean;
   monthLabel: string;      // "November"
+  previousMonthLabel: string; // "October"
   nextMonthLabel: string;  // "December"
   income: number;          // positive
   spent: number;           // positive; transfers and hidden rows already excluded by the API
@@ -14,23 +15,24 @@ export interface ReflectionInput {
   savingsTarget?: number | null;
 }
 
-/** The spread's one plain sentence about the month: facts first, calm about overspending. */
+/** One plain sentence about the month: facts first, calm about overspending. */
 export function reflectOnMonth(r: ReflectionInput): string {
   if (r.income === 0 && r.spent === 0) {
     return r.isCurrentMonth ? 'Nothing recorded for this month yet.' : `Nothing was recorded in ${r.monthLabel}.`;
   }
 
   const parts: string[] = [];
-  const saved = r.income - r.spent;
+  const saved = wholeDiff(r.income, r.spent);
 
   if (saved >= 0) {
     let s = r.isCurrentMonth
       ? `You have saved ${moneyWhole(saved)} so far this month`
       : `You saved ${moneyWhole(saved)} in ${r.monthLabel}`;
     if (r.lastMonthSaved !== null) {
-      const diff = Math.round(saved - r.lastMonthSaved);
-      if (diff > 0) s += `, ${moneyWhole(diff)} more than at this point last month`;
-      else if (diff < 0) s += `, ${moneyWhole(-diff)} less than at this point last month`;
+      const diff = wholeDiff(saved, r.lastMonthSaved);
+      const against = r.isCurrentMonth ? 'at this point last month' : `in ${r.previousMonthLabel}`;
+      if (diff > 0) s += `, ${moneyWhole(diff)} more than ${against}`;
+      else if (diff < 0) s += `, ${moneyWhole(-diff)} less than ${against}`;
     }
     parts.push(`${s}.`);
   } else {
@@ -56,9 +58,9 @@ export function reflectOnMonth(r: ReflectionInput): string {
       `${top.category} ${tense} ${moneyWhole(top.over)} over${top.rollover ? ` and rolls into ${r.nextMonthLabel}` : ''}.`
     );
     if (rest.length === 1) parts.push(`${rest[0].category} is over too.`);
-    else if (rest.length > 1) parts.push(`${rest.length} more lines are over too.`);
+    else if (rest.length > 1) parts.push(`${rest.length} more budgets are over too.`);
   } else if (r.hasBudgets) {
-    parts.push('Every budget line is on plan.');
+    parts.push('Every budget is on plan.');
   }
 
   return parts.join(' ');

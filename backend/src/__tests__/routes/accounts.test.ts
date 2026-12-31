@@ -212,6 +212,34 @@ describe('GET /api/accounts', () => {
     expect(anyPlaidCall).not.toHaveBeenCalled();
   });
 
+  it('adds sync age, login state and bank name per account, on both balance endpoints', async () => {
+    const lastSyncAt = new Date('2026-12-30T10:00:00.000Z');
+    const item = await prisma.plaidItem.create({
+      data: {
+        userId: USER_ID, accessToken: 'access-age', itemId: `item-age-${stamp}`, institutionId: `ins-age-${stamp}`,
+        institutionName: 'Age Bank', status: 'LOGIN_REQUIRED', lastSyncAt,
+      },
+    });
+    await prisma.account.create({
+      data: {
+        userId: USER_ID, plaidItemId: item.id, name: 'Card', type: 'credit', subtype: 'credit card',
+        isLiability: true, currentBalance: 100, availableBalance: 3715.634, creditLimit: 5000,
+      },
+    });
+    const get = (path: string) => request(app).get(path).set('Authorization', authHeader());
+    const fresh = { lastSyncAt: lastSyncAt.toISOString(), needsLogin: true };
+
+    expect((await get('/api/accounts')).body.accounts[0]).toMatchObject({ ...fresh, institutionName: 'Age Bank' });
+    expect((await get('/api/networth')).body.accounts[0]).toMatchObject({
+      ...fresh, availableBalance: 3715.63, creditLimit: 5000,
+    });
+
+    // A sync that finds nothing new still moves lastSyncAt, so the cached answer must go.
+    const next = new Date('2026-12-30T14:00:00.000Z');
+    await prisma.plaidItem.update({ where: { id: item.id }, data: { lastSyncAt: next, status: 'ACTIVE' } });
+    expect((await get('/api/networth')).body.accounts[0]).toMatchObject({ lastSyncAt: next.toISOString(), needsLogin: false });
+  });
+
   it('removes the legacy manual sync endpoint', async () => {
     const response = await request(app)
       .post('/api/accounts/sync')

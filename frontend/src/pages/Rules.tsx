@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ListFilter, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import SidebarLayout from '../components/layout/SidebarLayout';
 import { accountAPI, categoryAPI, rulesAPI } from '../services/api';
@@ -10,6 +11,9 @@ import type {
   RulePreview,
   RuleWithMatchCount,
 } from '../services/api';
+import { FieldError } from '@/components/shared/FieldError';
+import { ErrorBanner } from '@/components/shared/ErrorBanner';
+import { IconBadge } from '@/components/shared/IconBadge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -35,6 +39,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import { categoryIcon } from '@/lib/category';
 import { money, moneyWhole } from '@/lib/money';
 
 /** The account Select and the category Select both need a "leave it alone" choice. */
@@ -89,16 +94,21 @@ const hasAction = (draft: RuleDraft) =>
   draft.setTransfer === true ||
   draft.setHidden === true;
 
+const ruleIcon = (rule: Rule) => {
+  if (rule.setCategory) return categoryIcon(rule.setCategory);
+  if (rule.setTransfer) return categoryIcon('Transfer');
+  return { icon: ListFilter, hue: 'slate' as const };
+};
+
 const Emphasis: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <span className="font-medium text-ink">{children}</span>
 );
 
 /**
- * One rule as the sentence it is: "When merchant contains Starbucks → category
- * Food & Dining, rename to Starbucks". Conditions join with "and"; the account
- * attaches with "on"; actions join with commas.
+ * One rule as two scannable lines: the condition ("When merchant contains Starbucks")
+ * over the result ("Set category to Food & Dining, rename to Starbucks").
  */
-const RuleSentence: React.FC<{ rule: Rule; accounts: AccountOption[] }> = ({ rule, accounts }) => {
+const RuleSummary: React.FC<{ rule: Rule; accounts: AccountOption[] }> = ({ rule, accounts }) => {
   const conditions: React.ReactNode[] = [];
 
   if (rule.matchMerchant) {
@@ -122,48 +132,63 @@ const RuleSentence: React.FC<{ rule: Rule; accounts: AccountOption[] }> = ({ rul
   }
 
   const actions: React.ReactNode[] = [];
-  if (rule.setCategory) actions.push(<>category <Emphasis>{rule.setCategory}</Emphasis></>);
-  if (rule.setMerchant) actions.push(<>rename to <Emphasis>{rule.setMerchant}</Emphasis></>);
-  if (rule.setTransfer) actions.push(<>mark as transfer</>);
-  if (rule.setHidden) actions.push(<>hide</>);
+  if (rule.setCategory) {
+    actions.push(
+      <>
+        {actions.length === 0 ? 'Set' : 'set'} category to <Emphasis>{rule.setCategory}</Emphasis>
+      </>
+    );
+  }
+  if (rule.setMerchant) {
+    actions.push(
+      <>
+        {actions.length === 0 ? 'Rename' : 'rename'} to <Emphasis>{rule.setMerchant}</Emphasis>
+      </>
+    );
+  }
+  if (rule.setTransfer) {
+    actions.push(<>{actions.length === 0 ? 'Mark' : 'mark'} as transfer</>);
+  }
+  if (rule.setHidden) {
+    actions.push(<>{actions.length === 0 ? 'Hide' : 'hide'}</>);
+  }
 
   const account = accounts.find((candidate) => candidate.id === rule.matchAccountId) ?? null;
   // An account can be removed (its Item was unlinked); say so rather than quietly
-  // dropping the condition from the sentence.
+  // dropping the condition from the summary.
   const accountLabel = rule.matchAccountId
     ? account?.label ?? 'an account you no longer have'
     : null;
 
   return (
-    <p className="text-[15px] leading-relaxed">
-      {conditions.length === 0 ? (
-        'All transactions'
-      ) : (
-        <>
-          When{' '}
-          {conditions.map((condition, index) => (
-            <React.Fragment key={index}>
-              {index > 0 && ' and '}
-              {condition}
-            </React.Fragment>
-          ))}
-        </>
-      )}
-      {accountLabel && <> on {accountLabel}</>}
-      {actions.length === 0 ? (
-        <> → no change</>
-      ) : (
-        <>
-          {' → '}
-          {actions.map((action, index) => (
-            <React.Fragment key={index}>
-              {index > 0 && ', '}
-              {action}
-            </React.Fragment>
-          ))}
-        </>
-      )}
-    </p>
+    <div>
+      <p className="text-base leading-snug text-ink">
+        {conditions.length === 0 ? (
+          'All transactions'
+        ) : (
+          <>
+            When{' '}
+            {conditions.map((condition, index) => (
+              <React.Fragment key={index}>
+                {index > 0 && ' and '}
+                {condition}
+              </React.Fragment>
+            ))}
+          </>
+        )}
+        {accountLabel && <> on {accountLabel}</>}
+      </p>
+      <p className="mt-1 text-sm leading-snug text-muted-foreground">
+        {actions.length === 0
+          ? 'No change'
+          : actions.map((action, index) => (
+              <React.Fragment key={index}>
+                {index > 0 && ', '}
+                {action}
+              </React.Fragment>
+            ))}
+      </p>
+    </div>
   );
 };
 
@@ -175,23 +200,43 @@ const RuleRow: React.FC<{
   onEdit: () => void;
   onDelete: () => void;
 }> = ({ rule, accounts, applying, onApply, onEdit, onDelete }) => (
-  <li className="ledger-line px-6 py-5 last:border-b-0">
-    <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-6">
-      <div className="min-w-0">
-        <RuleSentence rule={rule} accounts={accounts} />
-        <p className="mt-1 text-sm text-muted-foreground">{matchCountLabel(rule.matchCount)}</p>
+  <li className="row-line px-4 py-4 last:border-b-0 md:px-6 md:py-5">
+    <div className="flex flex-col gap-3.5 md:flex-row md:items-center md:justify-between md:gap-6">
+      <div className="flex min-w-0 items-start gap-3">
+        <IconBadge {...ruleIcon(rule)} className="mt-0.5" />
+        <div className="min-w-0">
+          <RuleSummary rule={rule} accounts={accounts} />
+          <p className="mt-1.5 text-xs tabular-nums text-muted-foreground">
+            {matchCountLabel(rule.matchCount)}
+          </p>
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 md:shrink-0">
-        <Button variant="outline" size="sm" onClick={onApply} disabled={applying}>
+      <div className="grid grid-cols-2 gap-2 md:flex md:shrink-0 md:items-center md:gap-1.5">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onApply}
+          disabled={applying}
+          className="col-span-2 w-full md:w-auto"
+        >
           {applying ? 'Applying…' : 'Apply to past transactions'}
         </Button>
-        <Button variant="ghost" size="sm" onClick={onEdit}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onEdit}
+          className="w-full max-md:border max-md:border-rule max-md:bg-card md:w-auto"
+        >
           Edit
         </Button>
         <AlertDialog>
           <AlertDialogTrigger asChild>
-            <Button variant="ghost" size="sm">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full text-ink hover:text-negative max-md:border max-md:border-rule max-md:bg-card md:w-auto md:text-muted-foreground"
+            >
               Delete
             </Button>
           </AlertDialogTrigger>
@@ -204,9 +249,9 @@ const RuleRow: React.FC<{
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel>Keep rule</AlertDialogCancel>
               <AlertDialogAction variant="destructive" onClick={onDelete}>
-                Delete
+                Delete rule
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -239,7 +284,9 @@ const RuleDialog: React.FC<RuleDialogProps> = ({ rule, accounts, categories, onC
   const missingAccount = Boolean(
     rule?.matchAccountId && !accounts.some((account) => account.id === rule.matchAccountId)
   );
-  const [accountId, setAccountId] = useState(rule?.matchAccountId && !missingAccount ? rule.matchAccountId : ANY_ACCOUNT);
+  const [accountId, setAccountId] = useState(
+    rule?.matchAccountId && !missingAccount ? rule.matchAccountId : ANY_ACCOUNT
+  );
   const [category, setCategory] = useState(rule?.setCategory ?? NO_CATEGORY);
   const [renameTo, setRenameTo] = useState(rule?.setMerchant ?? '');
   const [transfer, setTransfer] = useState(rule?.setTransfer === true);
@@ -249,6 +296,8 @@ const RuleDialog: React.FC<RuleDialogProps> = ({ rule, accounts, categories, onC
   const [preview, setPreview] = useState<RulePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  /** Shown under the amounts, where the person is typing. */
+  const [amountError, setAmountError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [applying, setApplying] = useState(false);
   /** Set once the rule is written and it still has past rows to reach. */
@@ -314,22 +363,38 @@ const RuleDialog: React.FC<RuleDialogProps> = ({ rule, accounts, categories, onC
   const accountLabel = accounts.find((candidate) => candidate.id === accountId)?.label;
   const categoryLabel = category === NO_CATEGORY ? 'Do not change' : category;
 
-  const handleSave = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setFormError(null);
-
-    for (const [value, which] of [[amountMin, 'from'], [amountMax, 'to']] as Array<[string, string]>) {
-      if (value.trim() === '') continue;
-      const parsed = Number(value);
-      if (!Number.isFinite(parsed)) {
-        setFormError(`Enter a number for the amount ${which}.`);
-        return;
+  /** What is wrong with the amounts so far. What is missing waits for Save. */
+  const findProblem = (form: HTMLFormElement): string | null => {
+    for (const [id, value, which] of [
+      ['rule-amount-min', amountMin, 'from'],
+      ['rule-amount-max', amountMax, 'to'],
+    ]) {
+      // The browser gives '' for text that is not a number, which would save as "no limit".
+      if ((form.elements.namedItem(id) as HTMLInputElement).validity.badInput) {
+        return `Enter a number for the amount ${which}.`;
       }
-      if (parsed < 0) {
-        setFormError(`The amount ${which} cannot be below zero.`);
-        return;
-      }
+      if (Number(value) < 0) return `The amount ${which} cannot be below zero.`;
     }
+    if (amountMin !== '' && amountMax !== '' && Number(amountMin) > Number(amountMax)) {
+      return '"Amount from" cannot be more than "Amount to".';
+    }
+    return null;
+  };
+
+  const findMissing = (): string | null => {
+    if (!hasCondition(matchDraft)) return 'Add something to look for, such as a merchant.';
+    if (!hasAction(matchDraft)) return 'Choose what should happen when the rule matches.';
+    return null;
+  };
+
+  const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const problem = findProblem(event.currentTarget);
+    const missing = findMissing();
+    setAmountError(problem);
+    setFormError(problem ? null : missing);
+    if (problem) document.getElementById('rule-amount-min')?.focus();
+    if (problem || missing) return;
 
     try {
       setSaving(true);
@@ -381,40 +446,45 @@ const RuleDialog: React.FC<RuleDialogProps> = ({ rule, accounts, categories, onC
         if (!next && !saving && !applying) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="md:max-w-xl">
         {saved ? (
           <>
-            <DialogHeader>
+            <DialogHeader className="pr-8">
               <DialogTitle>Rule saved</DialogTitle>
               <DialogDescription>It runs on every new transaction from now on.</DialogDescription>
             </DialogHeader>
 
-            <p className="text-[15px]">
+            <p className="text-base text-ink">
               Apply this rule to the {saved.matchCount} past transaction
               {saved.matchCount === 1 ? '' : 's'} too?
             </p>
             <p className="text-sm text-muted-foreground">
-              Transactions you categorised yourself keep your choice.
+              Transactions you categorized yourself keep your choice.
             </p>
 
             {formError && (
-              <p role="alert" className="text-sm text-terra">
+              <p role="alert" className="rounded-md bg-negative-tint px-3.5 py-2.5 text-sm text-negative">
                 {formError}
               </p>
             )}
 
-            <DialogFooter>
-              <Button variant="ghost" onClick={onClose} disabled={applying}>
+            <DialogFooter className="flex-col-reverse gap-2 md:flex-row md:justify-end">
+              <Button
+                variant="outline"
+                onClick={onClose}
+                disabled={applying}
+                className="w-full md:w-auto"
+              >
                 Only new transactions
               </Button>
-              <Button onClick={handleApplyNow} disabled={applying}>
+              <Button onClick={handleApplyNow} disabled={applying} className="w-full md:w-auto">
                 {applying ? 'Applying…' : 'Apply now'}
               </Button>
             </DialogFooter>
           </>
         ) : (
           <>
-            <DialogHeader>
+            <DialogHeader className="pr-8">
               <DialogTitle>{rule ? 'Edit rule' : 'New rule'}</DialogTitle>
               <DialogDescription>
                 {rule
@@ -423,12 +493,24 @@ const RuleDialog: React.FC<RuleDialogProps> = ({ rule, accounts, categories, onC
               </DialogDescription>
             </DialogHeader>
 
-            <form onSubmit={handleSave} className="space-y-6">
+            <form
+              onSubmit={handleSave}
+              onChange={() => {
+                setFormError(null);
+                setAmountError(null);
+              }}
+              onBlur={(event) => {
+                const problem = findProblem(event.currentTarget);
+                if (problem) setAmountError(problem);
+              }}
+              noValidate
+              className="space-y-4"
+            >
               <div role="group" aria-labelledby="rule-when">
-                <h3 id="rule-when" className="section-label mb-3">
+                <h3 id="rule-when" className="section-label mb-2.5">
                   When
                 </h3>
-                <div className="space-y-4">
+                <div className="space-y-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="rule-merchant">Merchant contains</Label>
                     <Input
@@ -453,6 +535,7 @@ const RuleDialog: React.FC<RuleDialogProps> = ({ rule, accounts, categories, onC
                         placeholder="0.00"
                         value={amountMin}
                         onChange={(event) => setAmountMin(event.target.value)}
+                        aria-invalid={Boolean(amountError)}
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -466,19 +549,23 @@ const RuleDialog: React.FC<RuleDialogProps> = ({ rule, accounts, categories, onC
                         placeholder="No limit"
                         value={amountMax}
                         onChange={(event) => setAmountMax(event.target.value)}
+                        aria-invalid={Boolean(amountError)}
                       />
+                    </div>
+                    <div className="col-span-2 empty:hidden">
+                      <FieldError message={amountError ?? undefined} />
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
-                    <span id="rule-account-label" className="text-sm font-medium">
+                    <span id="rule-account-label" className="block text-sm font-medium text-ink">
                       Account
                     </span>
                     <Select value={accountId} onValueChange={setAccountId}>
                       <SelectTrigger
                         id="rule-account"
                         aria-labelledby="rule-account-label"
-                        className="w-full"
+                        className="w-full text-base md:text-sm"
                       >
                         <span className="truncate">{accountLabel ?? 'Any account'}</span>
                       </SelectTrigger>
@@ -502,19 +589,19 @@ const RuleDialog: React.FC<RuleDialogProps> = ({ rule, accounts, categories, onC
               </div>
 
               <div role="group" aria-labelledby="rule-then">
-                <h3 id="rule-then" className="section-label mb-3">
+                <h3 id="rule-then" className="section-label mb-2.5">
                   Then
                 </h3>
-                <div className="space-y-4">
+                <div className="space-y-3">
                   <div className="space-y-1.5">
-                    <span id="rule-category-label" className="text-sm font-medium">
+                    <span id="rule-category-label" className="block text-sm font-medium text-ink">
                       Category
                     </span>
                     <Select value={category} onValueChange={setCategory}>
                       <SelectTrigger
                         id="rule-category"
                         aria-labelledby="rule-category-label"
-                        className="w-full"
+                        className="w-full text-base md:text-sm"
                       >
                         <span className="truncate">{categoryLabel}</span>
                       </SelectTrigger>
@@ -541,24 +628,24 @@ const RuleDialog: React.FC<RuleDialogProps> = ({ rule, accounts, categories, onC
                     />
                   </div>
 
-                  <div className="space-y-3 pt-1">
-                    <div className="flex items-center gap-3">
+                  <div className="flex flex-col gap-1 pt-0.5 sm:flex-row sm:gap-6">
+                    <div className="flex min-h-10 items-center gap-3 md:min-h-8">
                       <Checkbox
                         id="rule-transfer"
                         checked={transfer}
                         onCheckedChange={(checked) => setTransfer(checked === true)}
                       />
-                      <Label htmlFor="rule-transfer" className="font-normal">
+                      <Label htmlFor="rule-transfer" className="py-1.5 text-base font-normal md:py-0 md:text-sm">
                         Mark as transfer
                       </Label>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex min-h-10 items-center gap-3 md:min-h-8">
                       <Checkbox
                         id="rule-hidden"
                         checked={hidden}
                         onCheckedChange={(checked) => setHidden(checked === true)}
                       />
-                      <Label htmlFor="rule-hidden" className="font-normal">
+                      <Label htmlFor="rule-hidden" className="py-1.5 text-base font-normal md:py-0 md:text-sm">
                         Hide from totals
                       </Label>
                     </div>
@@ -567,55 +654,62 @@ const RuleDialog: React.FC<RuleDialogProps> = ({ rule, accounts, categories, onC
               </div>
 
               <details
-                className="rounded-md border border-rule px-4 py-3"
+                className="rounded-md border border-rule px-4 py-2.5"
                 open={(rule?.priority ?? 0) !== 0}
               >
-                <summary className="cursor-pointer text-sm text-muted-foreground">Advanced</summary>
-                <div className="mt-3 flex items-center gap-3">
+                <summary className="cursor-pointer text-sm font-medium text-muted-foreground">
+                  Advanced
+                </summary>
+                <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
                   <Label htmlFor="rule-priority" className="font-normal">
                     Priority
                   </Label>
                   <Input
                     id="rule-priority"
                     type="number"
+                    inputMode="numeric"
                     min={0}
                     max={1000}
                     step={1}
                     value={priority}
                     onChange={(event) => setPriority(event.target.value)}
-                    className="w-20"
+                    className="w-full sm:w-24"
                   />
                   <span className="text-sm text-muted-foreground">Higher runs first.</span>
                 </div>
               </details>
 
-              <div className="rounded-md bg-paper px-4 py-3" aria-live="polite">
+              <div className="rounded-md bg-canvas px-4 py-3" aria-live="polite">
                 {!ready ? (
                   <p className="text-sm text-muted-foreground">
                     Add a condition and an action to see what this rule matches.
                   </p>
                 ) : previewError ? (
-                  <p className="text-sm text-terra">{previewError}</p>
+                  <p className="text-sm text-negative">{previewError}</p>
                 ) : preview ? (
                   <>
-                    <p className="text-sm font-medium">{matchCountLabel(preview.matchCount)}</p>
+                    <p className="text-sm font-medium text-ink">
+                      {matchCountLabel(preview.matchCount)}
+                    </p>
                     {preview.sample.length > 0 && (
                       <ul className="mt-2">
                         {preview.sample.slice(0, PREVIEW_ROWS_SHOWN).map((sample) => (
                           <li
                             key={sample.id}
-                            className="ledger-line grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-3 py-1.5 text-sm last:border-b-0"
+                            className="row-line grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-3 py-1.5 text-sm last:border-b-0"
                           >
                             <span className="text-muted-foreground">{shortDate(sample.date)}</span>
                             <span className="truncate">{sample.merchantName ?? sample.name}</span>
                             <span
                               className={
                                 sample.amount < 0
-                                  ? 'text-right tabular-nums text-sage-ink'
-                                  : 'text-right tabular-nums'
+                                  ? 'whitespace-nowrap text-right tabular-nums text-positive-ink'
+                                  : 'whitespace-nowrap text-right tabular-nums'
                               }
                             >
-                              {sample.amount < 0 ? `+${money(-sample.amount)}` : `−${money(sample.amount)}`}
+                              {sample.amount < 0
+                                ? `+${money(-sample.amount)}`
+                                : `−${money(sample.amount)}`}
                             </span>
                           </li>
                         ))}
@@ -628,16 +722,22 @@ const RuleDialog: React.FC<RuleDialogProps> = ({ rule, accounts, categories, onC
               </div>
 
               {formError && (
-                <p role="alert" className="text-sm text-terra">
+                <p role="alert" className="rounded-md bg-negative-tint px-3.5 py-2.5 text-sm text-negative">
                   {formError}
                 </p>
               )}
 
-              <DialogFooter>
-                <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>
+              <DialogFooter className="flex-col-reverse gap-2 md:flex-row md:justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onClose}
+                  disabled={saving}
+                  className="w-full md:w-auto"
+                >
                   Cancel
                 </Button>
-                <Button type="submit" disabled={saving}>
+                <Button type="submit" disabled={saving} className="w-full md:w-auto">
                   {saving ? 'Saving…' : rule ? 'Save changes' : 'Save rule'}
                 </Button>
               </DialogFooter>
@@ -734,38 +834,38 @@ const Rules: React.FC = () => {
     }
   };
 
-  return (
-    <SidebarLayout title="Rules">
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-        <p className="max-w-xl text-[15px] text-muted-foreground">
-          Rules run on every new transaction. Your own category choices always win.
-        </p>
-        <Button onClick={openNew}>New rule</Button>
-      </div>
+  const headerAction = (
+    <Button onClick={openNew} aria-label="New rule" className="max-md:size-11 max-md:px-0">
+      <Plus className="size-5 md:size-4" aria-hidden />
+      <span className="max-md:sr-only">New rule</span>
+    </Button>
+  );
 
-      {error && (
-        <div
-          role="alert"
-          className="mb-6 flex items-center justify-between gap-4 rounded-md bg-terra-tint px-4 py-3 text-sm text-terra"
-        >
-          {error}
-          <Button variant="outline" size="sm" onClick={() => load()}>
-            Try again
-          </Button>
-        </div>
-      )}
+  return (
+    <SidebarLayout title="Rules" actions={headerAction}>
+      <p className="mb-4 max-w-xl text-base text-muted-foreground md:mb-6">
+        Rules run on every new transaction. Your own category choices always win.
+      </p>
+
+      {error && <ErrorBanner className="mb-6" message={error} onAction={() => load()} />}
 
       {loading ? (
-        <div className="sheet space-y-4 px-6 py-5" aria-hidden>
-          <Skeleton className="h-4 w-2/3" />
-          <Skeleton className="h-3 w-32" />
-          <Skeleton className="h-4 w-1/2" />
-          <Skeleton className="h-3 w-28" />
-          <Skeleton className="h-4 w-3/5" />
+        <div className="sheet divide-y divide-rule" aria-hidden>
+          {[0, 1, 2].map((index) => (
+            <div key={index} className="flex items-start gap-3 px-4 py-4 md:px-6 md:py-5">
+              <Skeleton className="size-10 shrink-0 rounded-full md:size-9" />
+              <div className="flex-1 space-y-2 pt-0.5">
+                <Skeleton className="h-4 w-3/4 max-w-sm" />
+                <Skeleton className="h-3.5 w-1/2 max-w-xs" />
+                <Skeleton className="h-3 w-28" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : error ? null : rules.length === 0 ? (
-        <div className="sheet px-6 py-14 text-center">
-          <p className="mx-auto max-w-md text-[15px]">
+        <div className="sheet flex flex-col items-center px-6 py-12 text-center md:py-14">
+          <IconBadge icon={ListFilter} hue="slate" className="mb-3" />
+          <p className="max-w-md text-base text-ink">
             No rules yet. A rule saves you from fixing the same merchant every month.
           </p>
           <Button className="mt-5" onClick={openNew}>
@@ -775,7 +875,7 @@ const Rules: React.FC = () => {
       ) : (
         <section aria-label="Rules">
           <div className="sheet">
-            <div className="flex items-baseline justify-between gap-4 border-b border-rule px-6 py-3.5">
+            <div className="flex items-baseline justify-between gap-4 border-b border-rule px-4 py-3.5 md:px-6">
               <h2 className="section-label">
                 {rules.length} rule{rules.length === 1 ? '' : 's'}
               </h2>

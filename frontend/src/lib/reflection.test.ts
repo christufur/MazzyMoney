@@ -1,15 +1,42 @@
 import { reflectOnMonth, type ReflectionInput } from './reflection';
 
 const base: ReflectionInput = {
-  isCurrentMonth: true, monthLabel: 'November', nextMonthLabel: 'December',
-  income: 4820, spent: 3104, lastMonthSaved: 1316, overLines: [], hasBudgets: true,
+  isCurrentMonth: true,
+  monthLabel: 'November',
+  previousMonthLabel: 'October',
+  nextMonthLabel: 'December',
+  income: 4820,
+  spent: 3104,
+  lastMonthSaved: 1316,
+  overLines: [],
+  hasBudgets: true,
 };
 
 describe('reflectOnMonth', () => {
   it('states savings and the change against last month, then the plan', () => {
     expect(reflectOnMonth(base)).toBe(
-      'You have saved $1,716 so far this month, $400 more than at this point last month. Every budget line is on plan.'
+      'You have saved $1,716 so far this month, $400 more than at this point last month. Every budget is on plan.'
     );
+  });
+
+  it('says the difference of the whole-dollar figures on the card, not of the cents', () => {
+    // The card shows $5,371 and $3,079, so a reader works out $2,292.
+    expect(reflectOnMonth({ ...base, income: 5370.8, spent: 3079.4, lastMonthSaved: null, hasBudgets: false })).toBe(
+      'You have saved $2,292 so far this month.'
+    );
+  });
+
+  it('names the previous month instead of "this point" once the month is over', () => {
+    expect(
+      reflectOnMonth({
+        ...base,
+        isCurrentMonth: false,
+        income: 5371,
+        spent: 3271,
+        lastMonthSaved: 2408,
+        hasBudgets: false,
+      })
+    ).toBe('You saved $2,100 in November, $308 less than in October.');
   });
 
   it('names the largest overspend and its rollover, calmly', () => {
@@ -32,7 +59,14 @@ describe('reflectOnMonth', () => {
 
   it('uses past tense for a finished month', () => {
     expect(
-      reflectOnMonth({ ...base, isCurrentMonth: false, monthLabel: 'October', lastMonthSaved: null, overLines: [{ category: 'Travel', over: 90, rollover: false }] })
+      reflectOnMonth({
+        ...base,
+        isCurrentMonth: false,
+        monthLabel: 'October',
+        previousMonthLabel: 'September',
+        lastMonthSaved: null,
+        overLines: [{ category: 'Travel', over: 90, rollover: false }],
+      })
     ).toBe('You saved $1,716 in October. Travel went $90 over.');
   });
 

@@ -37,7 +37,7 @@ const series = (overrides: Partial<RecurringSeries> = {}): RecurringSeries => ({
   lastDate: daysFromNow(-10).toISOString(),
   nextDate: daysFromNow(20).toISOString(),
   status: 'ACTIVE',
-  monthlyEquivalent: 15.72,
+  monthlyEquivalent: 15.49,
   previousAmount: null,
   amountChangedAt: null,
   ...overrides,
@@ -82,12 +82,32 @@ const payload = (overrides: Partial<RecurringResponse> = {}): RecurringResponse 
   ...overrides,
 });
 
+/** A figure is a number, a unit and a caption in one paragraph; match it as it is read. */
+const figure = (text: string) =>
+  screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === text);
+
 const renderPage = () =>
   render(
     <MemoryRouter>
       <RecurringPage />
     </MemoryRouter>
   );
+
+const stubPhoneViewport = (matches: boolean) => {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: query.includes('max-width') ? matches : false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+  );
+};
 
 /** The section whose heading is `label`, so a name in two sections stays unambiguous. */
 const sectionFor = (label: string) => screen.getByRole('region', { name: label });
@@ -98,27 +118,27 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('Recurring page', () => {
-  it('shows the monthly total for the active series', async () => {
+  it('shows the monthly total and 30-day due sum for the active series', async () => {
     renderPage();
 
-    expect(await screen.findByText('About $124.42 a month in repeating charges')).toBeInTheDocument();
-    expect(screen.getByText('From 2 active series · 1 ignored')).toBeInTheDocument();
+    await screen.findByText('Recurring bills');
+    await waitFor(() => expect(figure('$124 a month 2 active bills · 1 ignored')).toBeInTheDocument());
+    expect(figure('$40 due in the next 30 days')).toBeInTheDocument();
   });
 
-  it('puts every section in one spread, under the page title only', async () => {
+  it('draws the summary, one bills list, and ignored as separate cards under the page title', async () => {
     renderPage();
 
-    await screen.findByText('All recurring');
+    await screen.findByText('Recurring bills');
 
-    // One spread holds the whole page: the summary, the next 30 days, all recurring, ignored.
-    const spread = screen.getByRole('region', { name: 'Recurring charges' });
-    expect(spread).toHaveClass('sheet');
-    expect(within(spread).getByRole('heading', { name: 'Next 30 days' })).toBeInTheDocument();
-    expect(within(spread).getByRole('heading', { name: 'All recurring' })).toBeInTheDocument();
-    expect(within(spread).getByRole('heading', { name: 'Ignored (1)' })).toBeInTheDocument();
+    expect(sectionFor('Recurring charges')).toHaveClass('sheet');
+    expect(sectionFor('Recurring bills')).toHaveClass('sheet');
+    expect(sectionFor('Ignored (1)')).toHaveClass('sheet');
+    expect(screen.queryByRole('heading', { name: 'Next 30 days' })).not.toBeInTheDocument();
 
     // The page title comes from the layout, so no second title-size heading is drawn here.
     const titleSized = screen
@@ -128,26 +148,132 @@ describe('Recurring page', () => {
     expect(titleSized[0]).toBe(screen.getByRole('heading', { level: 1, name: 'Recurring' }));
   });
 
-  it('lists the bills due in the next 30 days, soonest first', async () => {
-    renderPage();
-
-    await screen.findByText('Next 30 days');
-
-    const rows = within(sectionFor('Next 30 days')).getAllByRole('listitem');
-
-    expect(rows).toHaveLength(2);
-    expect(within(rows[0]).getByText('Planet Fitness')).toBeInTheDocument();
-    expect(within(rows[0]).getByText('$25.00')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('Netflix')).toBeInTheDocument();
-
-    // Ignored series never show up under the next 30 days.
-    expect(within(sectionFor('Next 30 days')).queryByText('Old Magazine')).not.toBeInTheDocument();
-  });
-
-  it('says a passed charge was expected and not seen, and still counts it', async () => {
+  it('sorts recurring bills by next date and leaves bills beyond 30 days and ignored ones out of the 30-day sum', async () => {
     getAll.mockResolvedValue(
       payload({
         series: [
+          series({
+            id: 'series-later',
+            displayName: 'Annual Domain',
+            averageAmount: 100,
+            intervalDays: 365,
+            nextDate: daysFromNow(60).toISOString(),
+            monthlyEquivalent: 8.33,
+          }),
+          series(),
+          series({
+            id: 'series-gym',
+            displayName: 'Planet Fitness',
+            averageAmount: 25,
+            intervalDays: 7,
+            nextDate: daysFromNow(3).toISOString(),
+            monthlyEquivalent: 108.7,
+          }),
+          series({
+            id: 'series-ignored-soon',
+            displayName: 'Old Magazine',
+            averageAmount: 50,
+            intervalDays: 30,
+            nextDate: daysFromNow(2).toISOString(),
+            status: 'IGNORED',
+            monthlyEquivalent: 50,
+          }),
+        ],
+        monthlyTotal: 13275,
+      })
+    );
+
+    renderPage();
+
+    await screen.findByText('Recurring bills');
+
+    const bills = sectionFor('Recurring bills');
+    const rows = within(bills).getAllByRole('listitem');
+
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]).getByText('Planet Fitness')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('$25.00')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Netflix')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('Annual Domain')).toBeInTheDocument();
+
+    // Only Planet Fitness ($25) + Netflix ($15.49) are active and within 30 days ($40.49 -> $40).
+    expect(figure('$40 due in the next 30 days')).toBeInTheDocument();
+
+    // Ignored series stay out of the active list.
+    expect(within(bills).queryByText('Old Magazine')).not.toBeInTheDocument();
+  });
+
+  it('shows relative timing on bills for today and upcoming days', async () => {
+    getAll.mockResolvedValue(
+      payload({
+        series: [
+          series({
+            id: 'series-today',
+            displayName: 'Water Bill',
+            averageAmount: 42,
+            nextDate: daysFromNow(0).toISOString(),
+            monthlyEquivalent: 42,
+          }),
+          series({
+            id: 'series-gym',
+            displayName: 'Planet Fitness',
+            averageAmount: 25,
+            intervalDays: 7,
+            nextDate: daysFromNow(3).toISOString(),
+            monthlyEquivalent: 108.7,
+          }),
+        ],
+      })
+    );
+
+    renderPage();
+
+    expect(within(await screen.findByTestId('recurring-row-series-today')).getByText('today')).toBeInTheDocument();
+    expect(within(screen.getByTestId('recurring-row-series-gym')).getByText('in 3 days')).toBeInTheDocument();
+  });
+
+  it('shows charge amount and conditional monthly equivalent on phone rows', async () => {
+    stubPhoneViewport(true);
+    getAll.mockResolvedValue(
+      payload({
+        series: [
+          series({
+            id: 'series-same',
+            displayName: 'Rent',
+            averageAmount: 1450,
+            intervalDays: 30,
+            monthlyEquivalent: 1450,
+          }),
+          series({
+            id: 'series-diff',
+            displayName: 'Planet Fitness',
+            averageAmount: 25,
+            intervalDays: 7,
+            monthlyEquivalent: 108.7,
+          }),
+        ],
+      })
+    );
+
+    renderPage();
+
+    const sameRow = await screen.findByTestId('recurring-row-series-same');
+    expect(within(sameRow).getByText('$1,450.00')).toBeInTheDocument();
+    expect(sameRow.textContent).not.toContain('≈');
+
+    const diffRow = screen.getByTestId('recurring-row-series-diff');
+    expect(within(diffRow).getByText('$25.00')).toBeInTheDocument();
+    expect(within(diffRow).getByText('≈ $108.70/mo')).toBeInTheDocument();
+    expect(
+      within(diffRow).getByRole('button', { name: 'More actions for Planet Fitness' })
+    ).toBeInTheDocument();
+  });
+
+  it('says a passed charge was expected and not seen, puts it first, and still counts it', async () => {
+    getAll.mockResolvedValue(
+      payload({
+        series: [
+          series(),
           series({
             id: 'series-overdue',
             merchantKey: 'spotify',
@@ -156,7 +282,6 @@ describe('Recurring page', () => {
             nextDate: daysFromNow(-6).toISOString(),
             monthlyEquivalent: 11.99,
           }),
-          series(),
         ],
         monthlyTotal: 2771,
       })
@@ -164,42 +289,40 @@ describe('Recurring page', () => {
 
     renderPage();
 
-    // The row states the day it was due and that it has not arrived.
-    const row = await screen.findByTestId('recurring-row-series-overdue');
-    const expected = within(row).getAllByText(/^Expected .*, not seen yet$/);
-    expect(expected.length).toBeGreaterThan(0);
-    expect(expected[0].className).toContain('text-muted-foreground');
+    // Overdue bill sits first in Recurring bills and states the day it was due.
+    const bills = await screen.findByRole('region', { name: 'Recurring bills' });
+    const rows = within(bills).getAllByRole('listitem');
+    expect(rows[0]).toBe(screen.getByTestId('recurring-row-series-overdue'));
 
-    // The same line appears under Next 30 days, in muted text rather than a next date.
-    const upcoming = screen.getByTestId('upcoming-row-series-overdue');
-    expect(within(upcoming).getByText(/^Expected .*, not seen yet$/)).toBeInTheDocument();
+    const expected = within(rows[0]).getByText(/^Expected .*, not seen yet$/);
+    expect(expected.className).toContain('text-muted-foreground');
 
-    // It is still part of the total, and the summary line says so.
-    expect(
-      screen.getByText('About $27.71 a month, including 1 charge not seen yet this cycle')
-    ).toBeInTheDocument();
+    // It is still part of the monthly total and the 30-day due sum ($11.99 + $15.49 = $27.48 -> $27).
+    expect(figure('$28 a month 2 active bills')).toBeInTheDocument();
+    expect(screen.getByText('1 charge is not seen yet this cycle.')).toBeInTheDocument();
+    expect(figure('$27 due in the next 30 days')).toBeInTheDocument();
   });
 
   it('shows every series with its frequency, and the ignored one muted at the bottom', async () => {
     renderPage();
 
-    await screen.findByText('All recurring');
-    const all = sectionFor('All recurring charges');
+    await screen.findByText('Recurring bills');
+    const bills = sectionFor('Recurring bills');
 
     // Frequencies are the detector's intervals in plain words.
     expect(within(screen.getByTestId('recurring-row-series-netflix')).getByText('Monthly')).toBeInTheDocument();
     expect(within(screen.getByTestId('recurring-row-series-gym')).getByText('Weekly')).toBeInTheDocument();
     expect(within(screen.getByTestId('recurring-row-series-ignored')).getByText('Quarterly')).toBeInTheDocument();
 
-    // Amount, its monthly share, and the next date sit on each active row.
+    // Amount, its monthly share, and Ignore sit on each active row.
     const netflix = screen.getByTestId('recurring-row-series-netflix');
     expect(within(netflix).getByText('$15.49')).toBeInTheDocument();
-    expect(within(netflix).getByText('≈ $15.72')).toBeInTheDocument();
+    expect(within(netflix).queryByText(/≈/)).toBeNull();
     expect(within(netflix).getByRole('button', { name: 'Ignore' })).toBeInTheDocument();
 
-    // The ignored series get their own ruled section at the bottom of the spread.
+    // The ignored series get their own card at the bottom.
     const ignoredSection = sectionFor('Ignored (1)');
-    expect(within(all).queryByText('Old Magazine')).not.toBeInTheDocument();
+    expect(within(bills).queryByText('Old Magazine')).not.toBeInTheDocument();
     expect(within(ignoredSection).getByText('Old Magazine')).toBeInTheDocument();
 
     const ignoredRow = screen.getByTestId('recurring-row-series-ignored');
@@ -212,18 +335,18 @@ describe('Recurring page', () => {
     setStatus.mockResolvedValue({ series: series({ status: 'IGNORED' }) });
 
     renderPage();
-    await screen.findByText('All recurring');
+    await screen.findByText('Recurring bills');
 
-    // Netflix also appears under "Next 30 days", so click inside its all-recurring row.
     const netflixRow = screen.getByTestId('recurring-row-series-netflix');
     fireEvent.click(within(netflixRow).getByRole('button', { name: 'Ignore' }));
 
     await waitFor(() => expect(setStatus).toHaveBeenCalledWith('series-netflix', 'IGNORED'));
 
-    // The row moves to the ignored block and the active total drops by its share.
+    // The row moves to the ignored card and the active total drops by its share.
     await waitFor(() =>
-      expect(screen.getByText('About $108.70 a month in repeating charges')).toBeInTheDocument()
+      expect(figure('$109 a month 1 active bill · 2 ignored')).toBeInTheDocument()
     );
+    expect(figure('$25 due in the next 30 days')).toBeInTheDocument();
     expect(screen.getByText('Ignored (2)')).toBeInTheDocument();
   });
 
@@ -241,7 +364,7 @@ describe('Recurring page', () => {
     });
 
     renderPage();
-    await screen.findByText('All recurring');
+    await screen.findByText('Recurring bills');
 
     const ignoredRow = screen.getByTestId('recurring-row-series-ignored');
     fireEvent.click(within(ignoredRow).getByRole('button', { name: 'Restore' }));
@@ -249,7 +372,7 @@ describe('Recurring page', () => {
     await waitFor(() => expect(setStatus).toHaveBeenCalledWith('series-ignored', 'ACTIVE'));
   });
 
-  it('shows a recent price change under the name, ink when up and sage when down', async () => {
+  it('shows a recent price change under the name, ink when up and positive when down', async () => {
     getAll.mockResolvedValue(
       payload({
         series: [
@@ -287,7 +410,7 @@ describe('Recurring page', () => {
 
     const down = screen.getByTestId('price-change-series-gym-down');
     expect(down.textContent).toMatch(/^Down from \$25\.00 since \w{3} \d{1,2}$/);
-    expect(within(down).getByText('Down').className).toContain('text-sage-ink');
+    expect(within(down).getByText('Down').className).toContain('text-positive-ink');
 
     // A series whose price never changed gets no line.
     expect(screen.queryByTestId('price-change-series-netflix')).not.toBeInTheDocument();
@@ -309,7 +432,7 @@ describe('Recurring page', () => {
 
     renderPage();
 
-    await screen.findByText('All recurring');
+    await screen.findByText('Recurring bills');
     expect(screen.queryByTestId('price-change-series-old-change')).not.toBeInTheDocument();
   });
 
@@ -317,12 +440,12 @@ describe('Recurring page', () => {
     refresh.mockResolvedValue(payload({ monthlyTotal: 20000 }));
 
     renderPage();
-    await screen.findByText('All recurring');
+    await screen.findByText('Recurring bills');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh recurring bills' }));
 
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText('About $200.00 a month in repeating charges')).toBeInTheDocument();
+    await waitFor(() => expect(figure('$200 a month 2 active bills · 1 ignored')).toBeInTheDocument());
   });
 
   it('shows the empty state when nothing is detected yet', async () => {
@@ -330,14 +453,10 @@ describe('Recurring page', () => {
 
     renderPage();
 
-    expect(
-      await screen.findByText(
-        'No recurring charges found yet. They appear after a few months of transactions.'
-      )
-    ).toBeInTheDocument();
-    expect(screen.getByText('About $0.00 a month in repeating charges')).toBeInTheDocument();
-    expect(screen.getByText('No bills expected in the next 30 days.')).toBeInTheDocument();
-    // Nothing ignored means no empty heading at the bottom of the spread.
+    expect(await screen.findByRole('heading', { name: 'No repeating bills yet' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'See transactions' })).toHaveAttribute('href', '/transactions');
+    expect(screen.queryByText('a month')).not.toBeInTheDocument();
+    // Nothing ignored means no empty heading at the bottom.
     expect(screen.queryByRole('heading', { name: /^Ignored/ })).not.toBeInTheDocument();
   });
 

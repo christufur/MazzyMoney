@@ -20,6 +20,8 @@ model User {
   ntfyTopic       String?
   notifyLargeOver Float? // push for any single charge above this amount
   notifyWeekly    Boolean  @default(true)
+  notifyLowBalance Float? // push when checking or savings drops below this; null = off
+  notifyBills     Boolean  @default(false) // push two days before a recurring bill
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -35,6 +37,7 @@ model User {
   notificationLogs         NotificationLog[]
   budgetAlerts             BudgetAlert[]
   budgetAlertNotifications BudgetAlertNotification[]
+  merchantLogos            MerchantLogo[]
 
   @@map("users")
 }
@@ -46,6 +49,7 @@ model PlaidItem {
   itemId          String     @unique
   institutionId   String
   institutionName String
+  institutionLogo String?
   cursor          String?
   status          ItemStatus @default(ACTIVE)
   lastSyncAt      DateTime?
@@ -352,4 +356,15 @@ model NotificationLog {
 
   @@unique([userId, kind, key])
   @@map("notification_logs")
+}
+
+model MerchantLogo {
+  userId String
+  name   String
+  url    String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, name])
+  @@map("merchant_logos")
 }

@@ -1,33 +1,60 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Check, CircleCheck, Search } from 'lucide-react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import SidebarLayout from '../components/layout/SidebarLayout';
-import { accountAPI, categoryAPI, transactionAPI } from '../services/api';
-import type { TransactionListParams } from '../services/api';
+import caughtUpImage from '@/assets/illustrations/caught-up.svg';
+import connectBankImage from '@/assets/illustrations/connect-bank.svg';
+import reportsImage from '@/assets/illustrations/reports.svg';
+import { EmptyState } from '@/components/shared/EmptyState';
+import {
+  accountAPI,
+  categoryAPI,
+  transactionAPI,
+  type TransactionBulkChanges,
+  type TransactionChanges,
+} from '../services/api';
+import { AccountHeader } from '../components/transactions/AccountHeader';
+import { DesktopTransactionTable } from '../components/transactions/DesktopTransactionTable';
+import {
+  PhoneTransactionList,
+  type PaginationState,
+} from '../components/transactions/PhoneTransactionList';
 import { ReviewQueue } from '../components/transactions/ReviewQueue';
-import { LEDGER_GRID, TransactionRowView } from '../components/transactions/TransactionRowView';
+import { PhoneBulkBar } from '../components/transactions/TransactionBulkBar';
+import { TransactionDetail } from '../components/transactions/TransactionDetail';
+import {
+  DesktopFilterBar,
+  PhoneFilterSheet,
+  PhoneSearchBar,
+  type AccountOption,
+} from '../components/transactions/TransactionFilters';
 import { offerRule } from '../components/transactions/offerRule';
-import { dayMonth } from '../components/transactions/transaction';
-import type { TransactionRow } from '../components/transactions/transaction';
+import {
+  dayMonth,
+  displayNameOf,
+  groupRowsByDay,
+  type TransactionRow,
+} from '../components/transactions/transaction';
+import {
+  activeFilterCountOf,
+  parseTransactionFilters,
+  periodLabelFor,
+  toApiParams,
+  type DateRange,
+  type Tab,
+  type TypeFilter,
+} from '../components/transactions/transactionFilters';
+import { usePhoneLayout } from '../components/transactions/usePhoneLayout';
+import { ErrorBanner } from '@/components/shared/ErrorBanner';
+import { Figure } from '@/components/shared/Figure';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { toast } from 'sonner';
+import { onSynced } from '@/lib/freshData';
+import { money, moneyWhole, wholeDiff } from '@/lib/money';
 import { cn } from '@/lib/utils';
-import { money } from '@/lib/money';
+import { toast } from 'sonner';
 
 const PAGE_SIZE = 50;
-
-interface Pagination {
-  currentPage: number;
-  totalPages: number;
-  totalCount: number;
-  hasNext: boolean;
-  hasPrev: boolean;
-}
 
 interface Summary {
   income: number;
@@ -36,11 +63,7 @@ interface Summary {
   totalTransactions: number;
 }
 
-type Tab = 'all' | 'review';
-type DateRange = '30' | '90' | '365' | 'all';
-type TypeFilter = 'all' | 'income' | 'expense';
-
-const EMPTY_PAGINATION: Pagination = {
+const EMPTY_PAGINATION: PaginationState = {
   currentPage: 1,
   totalPages: 0,
   totalCount: 0,
@@ -48,61 +71,33 @@ const EMPTY_PAGINATION: Pagination = {
   hasPrev: false,
 };
 
-/** "Today minus N days" as a plain date, in UTC so the browser's zone cannot shift it. */
-const dateFromForRange = (range: DateRange): string | undefined => {
-  if (range === 'all') return undefined;
-  const cutoff = new Date();
-  cutoff.setUTCDate(cutoff.getUTCDate() - Number(range));
-  return cutoff.toISOString().slice(0, 10);
-};
+const withSign = (amount: number, sign: '+' | '−', format = money) =>
+  amount === 0 ? format(0) : `${sign}${format(Math.abs(amount))}`;
 
-/** A figure that is always written with a sign, except when there is nothing to sign. */
-const withSign = (amount: number, sign: '+' | '−') =>
-  amount === 0 ? money(0) : `${sign}${money(Math.abs(amount))}`;
-
-/** Net money: positive means more came in than went out. */
-const signedNet = (amount: number) => (amount >= 0 ? `+${money(amount)}` : `−${money(-amount)}`);
-
-const Figure: React.FC<{ label: string; value: string; tone?: 'sage' }> = ({ label, value, tone }) => (
-  <div className="min-w-0 border-b border-rule pb-3">
-    <div className="truncate text-sm text-muted-foreground">{label}</div>
-    {/* Three figures share one phone row, so the type steps down to keep long amounts inside the column. */}
-    <div
-      className={cn(
-        'mt-1 whitespace-nowrap text-base font-semibold tabular-nums sm:text-lg md:text-figure',
-        tone === 'sage' && 'text-sage-ink'
-      )}
-    >
-      {value}
-    </div>
-  </div>
-);
-
-/**
- * A ledger tab: sentence-case, underlined only when active. Radix focuses the trigger
- * on mousedown, and a pointer-only focus is not a reason to draw a ring, so the only
- * visible focus affordance is the ink underline that keyboard travel produces
- * (`:focus-visible`), never the sage rule of the active tab at page load.
- */
-const tabTriggerClass =
-  'flex-none -mb-px h-9 rounded-none border-0 border-b-2 border-transparent px-0 text-sm font-normal text-muted-foreground after:hidden hover:text-ink data-[state=active]:border-sage data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-ink data-[state=active]:shadow-none focus:ring-0 focus:outline-none focus-visible:ring-0 focus-visible:outline-none focus-visible:border-ink focus-visible:text-ink data-[state=active]:focus-visible:border-sage';
+const segmentedTriggerClass =
+  'text-muted-foreground hover:text-ink data-[state=active]:bg-card data-[state=active]:text-ink data-[state=active]:font-semibold data-[state=active]:shadow-xs';
 
 const TransactionsPage: React.FC = () => {
-  // `?review=1` opens the queue in place of the list, so the Overview button has somewhere to go.
-  const [searchParams] = useSearchParams();
+  const phone = usePhoneLayout();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Where an account link came from; it survives filter changes, for the back arrow.
+  const { state: origin } = useLocation();
+  const searchKey = searchParams.toString();
   const reviewing = searchParams.get('review') === '1';
 
-  const [tab, setTab] = useState<Tab>('all');
-  const [page, setPage] = useState(1);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('all');
-  const [accountId, setAccountId] = useState('all');
-  const [dateRange, setDateRange] = useState<DateRange>('90');
-  const [type, setType] = useState<TypeFilter>('all');
+  const filters = useMemo(
+    () => parseTransactionFilters(new URLSearchParams(searchKey)),
+    [searchKey]
+  );
+
+  // Only the live typing buffer lives in local state; every applied filter lives in the address.
+  const [searchInput, setSearchInput] = useState(filters.search);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [detailRow, setDetailRow] = useState<TransactionRow | null>(null);
 
   const [rows, setRows] = useState<TransactionRow[]>([]);
-  const [pagination, setPagination] = useState<Pagination>(EMPTY_PAGINATION);
+  const [pagination, setPagination] = useState<PaginationState>(EMPTY_PAGINATION);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -110,37 +105,72 @@ const TransactionsPage: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const [reviewCount, setReviewCount] = useState(0);
+  /** null until the first answer: a 0 here would say "all caught up" too early. */
+  const [reviewCount, setReviewCount] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [categories, setCategories] = useState<string[]>([]);
-  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; mask: string | null }>>([]);
+  const [accounts, setAccounts] = useState<AccountOption[]>([]);
 
   const reload = useCallback(() => setRefreshKey(key => key + 1), []);
 
-  /** Any filter change goes back to page one and drops a selection of rows you can no longer see. */
-  const applyFilter = (apply: () => void) => {
-    apply();
-    setPage(1);
-    setSelected(new Set());
-  };
+  // After a background sync the rows change in place, without a loading state.
+  const quiet = useRef(false);
+  const [syncs, setSyncs] = useState(0);
+  useEffect(
+    () =>
+      onSynced(() => {
+        quiet.current = true;
+        setSyncs(count => count + 1);
+        reload();
+      }),
+    [reload]
+  );
 
-  // Search waits for a pause in typing so a fast typist does not fire a request per key.
-  // It must not run on mount: it clears the page and the selection, and a reader who
-  // grabbed a couple of rows in the first third of a second would lose them.
-  const searchSettled = useRef(false);
+  const updateParams = useCallback(
+    (mutate: (next: URLSearchParams) => void, resetPage = true) => {
+      setSearchParams(
+        previous => {
+          const next = new URLSearchParams(previous);
+          mutate(next);
+          if (resetPage) next.delete('page');
+          return next;
+        },
+        { replace: true, state: origin }
+      );
+    },
+    [setSearchParams, origin]
+  );
+
+  const setPage = useCallback(
+    (nextPage: number) => {
+      updateParams(next => {
+        if (nextPage <= 1) next.delete('page');
+        else next.set('page', String(nextPage));
+      }, false);
+      setSelected(new Set());
+    },
+    [updateParams]
+  );
+
+  // Sync the input when navigation (links, Back/Forward, Clear) changes the URL search param.
   useEffect(() => {
-    if (!searchSettled.current) {
-      searchSettled.current = true;
-      return;
-    }
+    setSearchInput(filters.search);
+  }, [filters.search]);
+
+  // Debounce typing into the URL without touching page or selection on mount.
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === filters.search) return;
 
     const timer = setTimeout(() => {
-      setSearch(searchInput.trim());
-      setPage(1);
+      updateParams(next => {
+        if (trimmed) next.set('search', trimmed);
+        else next.delete('search');
+      });
       setSelected(new Set());
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, filters.search, updateParams]);
 
   useEffect(() => {
     let active = true;
@@ -163,6 +193,12 @@ const TransactionsPage: React.FC = () => {
             id: account.id,
             name: account.name,
             mask: account.mask ?? null,
+            institutionName: account.institutionName ?? null,
+            type: account.type,
+            balance: account.balances?.current ?? 0,
+            availableBalance: account.balances?.available ?? null,
+            lastSyncAt: account.lastSyncAt ?? null,
+            needsLogin: Boolean(account.needsLogin),
           }))
         );
       })
@@ -173,7 +209,7 @@ const TransactionsPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [syncs]);
 
   useEffect(() => {
     let active = true;
@@ -192,35 +228,22 @@ const TransactionsPage: React.FC = () => {
     };
   }, [refreshKey]);
 
-  const params = useMemo<TransactionListParams>(() => {
-    const next: TransactionListParams = { page, limit: PAGE_SIZE };
-
-    if (tab === 'review') next.reviewed = false;
-    if (search) next.search = search;
-    if (category !== 'all') next.category = category;
-    if (accountId !== 'all') next.accountId = accountId;
-    if (type !== 'all') next.type = type;
-
-    const dateFrom = dateFromForRange(dateRange);
-    if (dateFrom) next.dateFrom = dateFrom;
-
-    return next;
-  }, [page, tab, search, category, accountId, type, dateRange]);
+  const params = useMemo(() => toApiParams(filters, PAGE_SIZE), [filters]);
 
   useEffect(() => {
-    // In review mode the queue owns the request; the list underneath does not need one.
     if (reviewing) return;
 
     let active = true;
 
     const fetchTransactions = async () => {
       try {
-        setLoading(true);
+        if (!quiet.current) setLoading(true);
+        quiet.current = false;
         setError(null);
         const response = await transactionAPI.getTransactions(params);
         if (!active) return;
         const nextRows: TransactionRow[] = response.transactions ?? [];
-        const nextPagination: Pagination = response.pagination ?? EMPTY_PAGINATION;
+        const nextPagination: PaginationState = response.pagination ?? EMPTY_PAGINATION;
         setRows(nextRows);
         setPagination(nextPagination);
         // A row that left the list must not stay in a bulk edit nobody can see.
@@ -229,7 +252,9 @@ const TransactionsPage: React.FC = () => {
           return kept.length === previous.size ? previous : new Set(kept);
         });
         // Reviewing the last page empties it, so step back to the page that is now last.
-        if (nextRows.length === 0 && page > 1) setPage(Math.max(1, Math.min(page - 1, nextPagination.totalPages)));
+        if (nextRows.length === 0 && filters.page > 1) {
+          setPage(Math.max(1, Math.min(filters.page - 1, nextPagination.totalPages)));
+        }
         setSummary(response.summary ?? null);
       } catch (err: any) {
         if (!active) return;
@@ -248,9 +273,65 @@ const TransactionsPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [params, page, refreshKey, reviewing]);
+  }, [params, filters.page, refreshKey, reviewing, setPage]);
 
   const selectedIds = useMemo(() => Array.from(selected), [selected]);
+  const activeFilterCount = activeFilterCountOf(filters);
+  const periodLabel = periodLabelFor(filters);
+  const account = accounts.find(option => option.id === filters.accountId);
+
+  const handleCategoryFilter = (value: string) => {
+    updateParams(next => {
+      if (value === 'all') next.delete('category');
+      else next.set('category', value);
+    });
+    setSelected(new Set());
+  };
+
+  const handleAccountFilter = (value: string) => {
+    updateParams(next => {
+      if (value === 'all') next.delete('account');
+      else next.set('account', value);
+    });
+    setSelected(new Set());
+  };
+
+  const handleDateRangeFilter = (value: DateRange) => {
+    updateParams(next => {
+      next.delete('from');
+      next.delete('to');
+      if (value === '90') next.delete('range');
+      else next.set('range', value);
+    });
+    setSelected(new Set());
+  };
+
+  const handleTypeFilter = (value: TypeFilter) => {
+    updateParams(next => {
+      if (value === 'all') next.delete('type');
+      else next.set('type', value);
+    });
+    setSelected(new Set());
+  };
+
+  const handleTabChange = (value: Tab) => {
+    updateParams(next => {
+      if (value === 'review') next.set('tab', 'review');
+      else next.delete('tab');
+    });
+    setSelected(new Set());
+    setSelectMode(false);
+  };
+
+  const clearFilters = () => {
+    updateParams(next => {
+      for (const key of ['category', 'account', 'type', 'range', 'from', 'to', 'search']) {
+        next.delete(key);
+      }
+    });
+    setSearchInput('');
+    setSelected(new Set());
+  };
 
   const toggleRow = (id: string) => {
     setSelected(previous => {
@@ -267,7 +348,12 @@ const TransactionsPage: React.FC = () => {
     setSelected(allOnPageSelected ? new Set() : new Set(rows.map(row => row.id)));
   };
 
-  const runBulk = async (changes: Parameters<typeof transactionAPI.bulkUpdate>[1], message: string) => {
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setSelected(new Set());
+  };
+
+  const runBulk = async (changes: TransactionBulkChanges, message: string) => {
     if (selectedIds.length === 0) return;
 
     try {
@@ -275,11 +361,22 @@ const TransactionsPage: React.FC = () => {
       setActionError(null);
       await transactionAPI.bulkUpdate(selectedIds, changes);
       setSelected(new Set());
+      setSelectMode(false);
       reload();
     } catch (err: any) {
       setActionError(err.response?.data?.error || `Could not ${message}. Try again.`);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const undoReviewed = async (ids: string[]) => {
+    try {
+      await transactionAPI.setReviewed(ids, false);
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Could not undo that. Try again.');
+    } finally {
+      reload();
     }
   };
 
@@ -296,6 +393,7 @@ const TransactionsPage: React.FC = () => {
         });
       }
       setSelected(new Set());
+      setSelectMode(false);
     } catch (err: any) {
       setActionError(
         err.response?.data?.error || 'Could not mark these transactions as reviewed. Try again.'
@@ -307,53 +405,61 @@ const TransactionsPage: React.FC = () => {
     }
   };
 
-  const undoReviewed = async (ids: string[]) => {
-    try {
-      await transactionAPI.setReviewed(ids, false);
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Could not undo that. Try again.');
-    } finally {
-      reload();
-    }
-  };
-
   const markSelectedReviewed = () =>
-    // Rows that were already reviewed stay out, so Undo cannot un-review them.
     markReviewed(() => rows.filter(row => selected.has(row.id) && !row.reviewed).map(row => row.id));
 
   const markPageReviewed = () => markReviewed(() => rows.map(row => row.id));
 
   const markAllReviewed = () => markReviewed(() => transactionAPI.getUnreviewedIds(params));
 
+  const patchRowState = (id: string, patch: Partial<TransactionRow>) => {
+    setRows(previous => previous.map(entry => (entry.id === id ? { ...entry, ...patch } : entry)));
+    setDetailRow(previous => (previous && previous.id === id ? { ...previous, ...patch } : previous));
+  };
+
   const toggleReviewed = async (row: TransactionRow) => {
+    const nextReviewed = !row.reviewed;
+    patchRowState(row.id, { reviewed: nextReviewed });
     try {
+      setBusy(true);
       setActionError(null);
-      await transactionAPI.update(row.id, { reviewed: !row.reviewed });
+      await transactionAPI.update(row.id, { reviewed: nextReviewed });
       reload();
     } catch (err: any) {
+      patchRowState(row.id, { reviewed: row.reviewed });
       setActionError(err.response?.data?.error || 'Could not update the review status. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setFlag = async (row: TransactionRow, changes: TransactionChanges) => {
+    patchRowState(row.id, changes);
+    try {
+      await transactionAPI.update(row.id, changes);
+      reload();
+    } catch (err: any) {
+      patchRowState(row.id, { isTransfer: row.isTransfer, hidden: row.hidden });
+      toast.error(err.response?.data?.error || 'Could not save that change. Try again.');
     }
   };
 
   const changeCategory = (row: TransactionRow, nextCategory: string) => {
     offerRule({
       transactionId: row.id,
-      merchant: row.merchantDisplay ?? row.merchantName ?? row.name,
+      merchant: displayNameOf(row),
       category: nextCategory,
       onApplied: reload,
     });
-    setRows(previous =>
-      previous.map(entry =>
-        entry.id === row.id ? { ...entry, primaryCategory: nextCategory } : entry
-      )
-    );
+    patchRowState(row.id, { primaryCategory: nextCategory });
   };
 
   const setNotes = (id: string, notes: string) => {
-    setRows(previous => previous.map(row => (row.id === id ? { ...row, notes } : row)));
+    patchRowState(id, { notes });
   };
 
-  /** Guide words: the span of dates on screen, then where the reader is in the ledger. */
+  const dayGroups = useMemo(() => groupRowsByDay(rows), [rows]);
+
   const guideWords = useMemo(() => {
     const days = rows
       .map(row => row.date)
@@ -363,374 +469,304 @@ const TransactionsPage: React.FC = () => {
 
     const oldest = dayMonth(days[0]);
     const newest = dayMonth(days[days.length - 1]);
-    const span = oldest === newest ? oldest : `${newest} – ${oldest}`;
+    const span = oldest === newest ? oldest : `${oldest} – ${newest}`;
     return pagination.totalPages > 0
       ? `${span} · page ${pagination.currentPage} of ${pagination.totalPages}`
       : span;
   }, [rows, pagination]);
 
-  const ledger = (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center">
-        <div className="relative col-span-2 md:w-64">
-          <Search
-            aria-hidden
-            strokeWidth={1.75}
-            className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            type="search"
-            aria-label="Search transactions"
-            value={searchInput}
-            onChange={event => setSearchInput(event.target.value)}
-            placeholder="Search name, merchant, or notes"
-            className="h-8 w-full pl-8"
-          />
-        </div>
+  const filterControlProps = {
+    filters,
+    categories,
+    accounts,
+    onCategoryChange: handleCategoryFilter,
+    onAccountChange: handleAccountFilter,
+    onDateRangeChange: handleDateRangeFilter,
+    onTypeChange: handleTypeFilter,
+  };
 
-        <Select value={category} onValueChange={value => applyFilter(() => setCategory(value))}>
-          <SelectTrigger size="sm" aria-label="Category" className="w-full md:w-44">
-            <SelectValue placeholder="All categories" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All categories</SelectItem>
-            {categories.map(name => (
-              <SelectItem key={name} value={name}>
-                {name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+  // Three figures share one line on a phone: cents would make them touch.
+  const summaryMoney = phone ? moneyWhole : money;
+  const net = phone
+    ? wholeDiff(summary?.income ?? 0, summary?.expenses ?? 0)
+    : (summary?.netAmount ?? 0);
 
-        <Select value={accountId} onValueChange={value => applyFilter(() => setAccountId(value))}>
-          <SelectTrigger size="sm" aria-label="Account" className="w-full md:w-48">
-            <SelectValue placeholder="All accounts" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All accounts</SelectItem>
-            {accounts.map(account => (
-              <SelectItem key={account.id} value={account.id}>
-                {account.name}
-                {account.mask ? ` ••${account.mask}` : ''}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Select
-          value={dateRange}
-          onValueChange={value => applyFilter(() => setDateRange(value as DateRange))}
-        >
-          <SelectTrigger size="sm" aria-label="Date range" className="w-full md:w-40">
-            <SelectValue placeholder="Last 90 days" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="30">Last 30 days</SelectItem>
-            <SelectItem value="90">Last 90 days</SelectItem>
-            <SelectItem value="365">Last 365 days</SelectItem>
-            <SelectItem value="all">All time</SelectItem>
-          </SelectContent>
-        </Select>
-
-        <Select value={type} onValueChange={value => applyFilter(() => setType(value as TypeFilter))}>
-          <SelectTrigger size="sm" aria-label="Type" className="w-full md:w-36">
-            <SelectValue placeholder="All types" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All types</SelectItem>
-            <SelectItem value="income">Income</SelectItem>
-            <SelectItem value="expense">Expense</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-
-      {guideWords && <p className="text-xs text-muted-foreground">{guideWords}</p>}
-
-      {actionError && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-terra-tint px-4 py-3 text-sm text-terra"
-        >
-          <span>{actionError}</span>
-          <Button variant="outline" size="sm" onClick={() => setActionError(null)}>
-            Dismiss
-          </Button>
-        </div>
-      )}
-
-      <div className="sheet">
-        {selectedIds.length > 0 && (
-          <div className="sticky top-14 z-10 flex flex-wrap items-center gap-2 rounded-t-lg border-b border-rule bg-card px-4 py-2.5">
-            <span className="text-sm font-medium text-ink">{selectedIds.length} selected</span>
-
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              {/* The picker waits for the page's category list, so it never opens empty. */}
-              {categories.length > 0 && (
-                <Select
-                  value=""
-                  disabled={busy}
-                  onValueChange={value => {
-                    if (value) runBulk({ category: value }, 'set the category');
-                  }}
-                >
-                  <SelectTrigger
-                    size="sm"
-                    aria-label="Set category for selected transactions"
-                    className="w-40"
-                  >
-                    <SelectValue placeholder="Set category" />
-                  </SelectTrigger>
-                  <SelectContent position="popper" className="w-40">
-                    {categories.map(name => (
-                      <SelectItem key={name} value={name}>
-                        {name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={markSelectedReviewed}
-              >
-                Mark reviewed
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => runBulk({ hidden: true }, 'hide these transactions')}
-              >
-                Hide
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => runBulk({ isTransfer: true }, 'mark these transactions as transfers')}
-              >
-                Mark as transfer
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => runBulk({ isTransfer: false }, 'mark these transactions as not transfers')}
-              >
-                Not a transfer
-              </Button>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => setSelected(new Set())}>
-                Clear
-              </Button>
-            </div>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule px-4 py-3">
-          <div className="flex items-center gap-3">
-            <Checkbox
-              aria-label="Select all on this page"
-              checked={allOnPageSelected}
-              onCheckedChange={toggleAllOnPage}
-              disabled={loading || rows.length === 0}
-            />
-            <p className="text-sm text-muted-foreground">
-              <span className="font-medium text-ink">{pagination.totalCount}</span>{' '}
-              transaction{pagination.totalCount === 1 ? '' : 's'}
-            </p>
-          </div>
-
-          {tab === 'review' && rows.length > 0 && (
-            // While a new list loads, `rows` is still the old one, so neither button may act on it.
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={markPageReviewed} disabled={busy || loading}>
-                Mark all on this page reviewed
-              </Button>
-              {pagination.totalCount > rows.length && (
-                <Button size="sm" onClick={markAllReviewed} disabled={busy || loading}>
-                  Mark all {pagination.totalCount} reviewed
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div
-          aria-hidden
-          className={cn('hidden items-center gap-4 border-b border-rule px-4 py-2 md:grid', LEDGER_GRID)}
-        >
-          <span className="size-4" />
-          <span className="section-label">Date</span>
-          <span className="section-label">Description</span>
-          <span className="section-label">Account</span>
-          <span className="section-label">Category</span>
-          <span className="section-label text-right">Amount</span>
-          <span />
-        </div>
-
-        {loading ? (
-          <div aria-busy="true" aria-label="Loading transactions">
-            {Array.from({ length: 6 }).map((_, index) => (
-              <div
-                key={index}
-                className="ledger-line grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-4 px-4 py-4"
-              >
-                <div className="space-y-2">
-                  <Skeleton className="h-4 w-2/5 max-w-56" />
-                  <Skeleton className="h-3 w-1/4 max-w-32" />
-                </div>
-                <Skeleton className="h-4 w-16 justify-self-end" />
-              </div>
-            ))}
-          </div>
-        ) : error ? (
-          <div
-            role="alert"
-            className="m-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-terra-tint px-4 py-3 text-sm text-terra"
-          >
-            <span>{error}</span>
-            <Button variant="outline" size="sm" onClick={reload}>
-              Try again
-            </Button>
-          </div>
-        ) : rows.length === 0 ? (
-          <p className="px-4 py-12 text-center text-[15px] text-muted-foreground">
-            {tab === 'review' && reviewCount === 0
-              ? 'All caught up. Every transaction has been reviewed.'
-              : 'No transactions match these filters.'}
-          </p>
+  const hasFilters = activeFilterCount > 0 || filters.search !== '';
+  // With no transactions at all, three $0 figures say nothing.
+  const summaryFigures = (
+    <div className="md:flex md:items-center md:gap-12" role="group" aria-label="Summary">
+      <div className="text-sm font-medium text-muted-foreground max-md:mb-2">{periodLabel}</div>
+      <div className="grid grid-cols-3 gap-2 md:flex md:gap-12">
+        {loading && !summary ? (
+          <>
+            <Skeleton className="h-12" />
+            <Skeleton className="h-12" />
+            <Skeleton className="h-12" />
+          </>
         ) : (
-          <div role="list" aria-label="Transactions">
-            {rows.map(row => {
-              const displayName = row.merchantDisplay ?? row.merchantName ?? row.name;
-
-              return (
-                <TransactionRowView
-                  key={row.id}
-                  row={row}
-                  categories={categories}
-                  selected={selected.has(row.id)}
-                  onSelect={() => toggleRow(row.id)}
-                  onCategoryChange={nextCategory => changeCategory(row, nextCategory)}
-                  onNoteChange={notes => setNotes(row.id, notes)}
-                  action={
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={
-                        row.reviewed
-                          ? `Mark ${displayName} as not reviewed`
-                          : `Mark ${displayName} as reviewed`
-                      }
-                      aria-pressed={row.reviewed}
-                      title={row.reviewed ? 'Reviewed' : 'Mark reviewed'}
-                      onClick={() => toggleReviewed(row)}
-                      className={cn(
-                        'rounded-full',
-                        row.reviewed
-                          ? 'text-sage-ink hover:bg-sage-tint hover:text-sage-ink'
-                          : 'text-muted-foreground/60 hover:bg-muted hover:text-ink'
-                      )}
-                    >
-                      {row.reviewed ? <CircleCheck /> : <Check />}
-                    </Button>
-                  }
-                />
-              );
-            })}
-          </div>
-        )}
-
-        {!loading && !error && pagination.totalCount > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <span className="text-sm text-muted-foreground">
-              Page {pagination.currentPage} of {pagination.totalPages}
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!pagination.hasPrev || loading}
-                onClick={() => {
-                  setPage(current => Math.max(1, current - 1));
-                  setSelected(new Set());
-                }}
-              >
-                Prev
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!pagination.hasNext || loading}
-                onClick={() => {
-                  setPage(current => current + 1);
-                  setSelected(new Set());
-                }}
-              >
-                Next
-              </Button>
-            </div>
-          </div>
+          <>
+            <Figure label="Income" value={withSign(summary?.income ?? 0, '+', summaryMoney)} tone="positive" />
+            <Figure label="Spending" value={withSign(summary?.expenses ?? 0, '−', summaryMoney)} />
+            <Figure
+              label="Net"
+              value={`${net >= 0 ? '+' : '−'}${summaryMoney(Math.abs(net))}`}
+              tone={net > 0 ? 'positive' : undefined}
+            />
+          </>
         )}
       </div>
     </div>
   );
 
+  const summaryCard = !account && (loading || hasFilters || pagination.totalCount > 0) && (
+    <div className="sheet p-4 md:px-6 md:py-3">{summaryFigures}</div>
+  );
+
+  const reviewActions = filters.tab === 'review' && (rows.length > 0 || Boolean(reviewCount)) && (
+    <div className="space-y-2 md:flex md:flex-wrap md:items-center md:gap-2 md:space-y-0">
+      <Button asChild className={phone ? 'w-full' : undefined} size={phone ? 'default' : 'sm'}>
+        <Link to="/transactions?review=1">Review one by one</Link>
+      </Button>
+      {rows.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className={phone ? 'flex-1' : undefined}
+            onClick={markPageReviewed}
+            disabled={busy || loading}
+          >
+            Mark all on this page reviewed
+          </Button>
+          {pagination.totalCount > rows.length && (
+            <Button
+              variant="outline"
+              size="sm"
+              className={phone ? 'flex-1' : undefined}
+              onClick={markAllReviewed}
+              disabled={busy || loading}
+            >
+              Mark all {pagination.totalCount} reviewed
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const emptyState =
+    filters.tab === 'review' && reviewCount === 0 ? (
+      <EmptyState
+        image={caughtUpImage}
+        title="All caught up"
+        description="Every transaction is reviewed. New ones appear here after the next sync."
+      />
+    ) : hasFilters ? (
+      <EmptyState
+        image={reportsImage}
+        title="No transactions match"
+        description="Nothing fits these filters and this search together."
+      >
+        <Button onClick={clearFilters}>Clear filters</Button>
+      </EmptyState>
+    ) : accounts.length > 0 ? (
+      <EmptyState
+        image={reportsImage}
+        title="No transactions in the last 90 days"
+        description="Older ones are still here."
+      >
+        <Button onClick={() => updateParams(next => next.set('range', 'all'))}>Show all dates</Button>
+      </EmptyState>
+    ) : (
+      <EmptyState
+        image={connectBankImage}
+        title="No transactions yet"
+        description="Connect a bank, or add an account by hand and import its file."
+      >
+        <Button asChild>
+          <Link to="/connections">Connect a bank</Link>
+        </Button>
+      </EmptyState>
+    );
+
+  const listPanel = (
+    <div className="space-y-4">
+      {phone ? (
+        <>
+          {reviewActions}
+          {summaryCard}
+        </>
+      ) : (
+        <>
+          <DesktopFilterBar
+            {...filterControlProps}
+            searchInput={searchInput}
+            onSearchChange={setSearchInput}
+            activeFilterCount={activeFilterCount}
+            onClearFilters={clearFilters}
+          />
+          {guideWords && <p className="text-xs text-muted-foreground">{guideWords}</p>}
+        </>
+      )}
+
+      {actionError && (
+        <ErrorBanner
+          className="flex"
+          message={actionError}
+          action="Dismiss"
+          onAction={() => setActionError(null)}
+        />
+      )}
+
+      {phone ? (
+        <PhoneTransactionList
+          dayGroups={dayGroups}
+          rowCount={rows.length}
+          pagination={pagination}
+          loading={loading}
+          error={error}
+          emptyState={emptyState}
+          hideAccount={Boolean(account)}
+          selectMode={selectMode}
+          selected={selected}
+          allOnPageSelected={allOnPageSelected}
+          onEnterSelectMode={() => setSelectMode(true)}
+          onToggleAllOnPage={toggleAllOnPage}
+          onToggleRow={toggleRow}
+          onOpenDetail={setDetailRow}
+          onReload={reload}
+          onPrevPage={() => setPage(Math.max(1, filters.page - 1))}
+          onNextPage={() => setPage(filters.page + 1)}
+        />
+      ) : (
+        <DesktopTransactionTable
+          dayGroups={dayGroups}
+          rowCount={rows.length}
+          pagination={pagination}
+          categories={categories}
+          loading={loading}
+          busy={busy}
+          error={error}
+          emptyState={emptyState}
+          selected={selected}
+          allOnPageSelected={allOnPageSelected}
+          reviewActions={reviewActions}
+          hideAccount={Boolean(account)}
+          onToggleAllOnPage={toggleAllOnPage}
+          onToggleRow={toggleRow}
+          onClearSelection={() => setSelected(new Set())}
+          onMarkSelectedReviewed={markSelectedReviewed}
+          onBulkChange={runBulk}
+          onCategoryChange={changeCategory}
+          onNoteChange={setNotes}
+          onToggleReviewed={toggleReviewed}
+          onOpenDetail={setDetailRow}
+          onReload={reload}
+          onPrevPage={() => setPage(Math.max(1, filters.page - 1))}
+          onNextPage={() => setPage(filters.page + 1)}
+        />
+      )}
+    </div>
+  );
+
   return (
-    <SidebarLayout title={reviewing ? 'Review' : 'Transactions'}>
+    <SidebarLayout
+      title={reviewing ? 'Review' : account?.name ?? 'Transactions'}
+      back={
+        reviewing
+          ? { to: '/transactions', label: 'Back to transactions' }
+          : account &&
+            (origin?.from === '/overview'
+              ? { to: '/overview', label: 'Back to dashboard' }
+              : { to: '/net-worth', label: 'Back to accounts' })
+      }
+    >
       {reviewing ? (
         <ReviewQueue />
       ) : (
-        <>
-          <div className="grid grid-cols-3 gap-4 md:gap-6" role="group" aria-label="Summary">
-            {loading && !summary ? (
-              <>
-                <Skeleton className="h-12" />
-                <Skeleton className="h-12" />
-                <Skeleton className="h-12" />
-              </>
-            ) : (
-              <>
-                <Figure label="Income" value={withSign(summary?.income ?? 0, '+')} tone="sage" />
-                <Figure label="Spending" value={withSign(summary?.expenses ?? 0, '−')} />
-                <Figure
-                  label="Net"
-                  value={signedNet(summary?.netAmount ?? 0)}
-                  tone={(summary?.netAmount ?? 0) > 0 ? 'sage' : undefined}
-                />
-              </>
-            )}
-          </div>
+        <div className="space-y-4 md:space-y-6">
+          {account && <AccountHeader account={account}>{!phone && summaryFigures}</AccountHeader>}
+          {phone ? (
+            <PhoneSearchBar
+              searchInput={searchInput}
+              onSearchChange={setSearchInput}
+              activeFilterCount={activeFilterCount}
+              onOpenFilters={() => setFiltersOpen(true)}
+            />
+          ) : (
+            summaryCard
+          )}
 
-          <Tabs
-            value={tab}
-            onValueChange={value => applyFilter(() => setTab(value as Tab))}
-            className="mt-8"
-          >
+          <Tabs value={filters.tab} onValueChange={value => handleTabChange(value as Tab)}>
             <TabsList
-              variant="line"
               aria-label="Transaction views"
-              className="w-full justify-start gap-6 rounded-none border-b border-rule p-0"
+              className={cn(
+                phone
+                  ? 'grid h-11 w-full grid-cols-2 p-0.5'
+                  : 'w-fit'
+              )}
             >
-              <TabsTrigger value="all" className={tabTriggerClass}>
+              <TabsTrigger value="all" className={segmentedTriggerClass}>
                 All
               </TabsTrigger>
-              <TabsTrigger value="review" className={tabTriggerClass}>
-                Needs review ({reviewCount})
+              <TabsTrigger value="review" className={segmentedTriggerClass}>
+                Needs review{account || reviewCount === null ? '' : ` (${reviewCount})`}
               </TabsTrigger>
             </TabsList>
 
             <TabsContent value="all" className="mt-4 outline-none">
-              {tab === 'all' && ledger}
+              {filters.tab === 'all' && listPanel}
             </TabsContent>
             <TabsContent value="review" className="mt-4 outline-none">
-              {tab === 'review' && ledger}
+              {filters.tab === 'review' && listPanel}
             </TabsContent>
           </Tabs>
-        </>
+
+          {phone && (
+            <PhoneFilterSheet
+              {...filterControlProps}
+              open={filtersOpen}
+              onOpenChange={setFiltersOpen}
+              activeFilterCount={activeFilterCount}
+              onClearFilters={clearFilters}
+              loading={loading}
+              totalCount={pagination.totalCount}
+            />
+          )}
+
+          {phone && selectMode && (
+            <PhoneBulkBar
+              selectedCount={selectedIds.length}
+              categories={categories}
+              busy={busy}
+              onMarkReviewed={markSelectedReviewed}
+              onBulkChange={runBulk}
+              onCancel={exitSelectMode}
+            />
+          )}
+
+          <TransactionDetail
+            row={detailRow}
+            open={Boolean(detailRow)}
+            onOpenChange={open => {
+              if (!open) setDetailRow(null);
+            }}
+            categories={categories}
+            busy={busy}
+            onCategoryChange={nextCategory => {
+              if (detailRow) changeCategory(detailRow, nextCategory);
+            }}
+            onNoteChange={notes => {
+              if (detailRow) setNotes(detailRow.id, notes);
+            }}
+            onFlag={changes => {
+              if (detailRow) setFlag(detailRow, changes);
+            }}
+            onToggleReviewed={() => {
+              if (detailRow) toggleReviewed(detailRow);
+            }}
+          />
+        </div>
       )}
     </SidebarLayout>
   );

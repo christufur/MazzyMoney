@@ -1,4 +1,4 @@
-// Notification settings (plan E2): the per-user ntfy topic and the two toggles.
+// Notification settings (plan E2): the per-user ntfy topic, amounts and toggles.
 //
 // The topic is the only secret-ish value here: anyone on the ntfy server who knows it
 // can read the household's pushes, so it is validated to a plain 1-64 char slug and is
@@ -23,7 +23,17 @@ interface NotificationSettings {
   ntfyTopic: string | null;
   notifyLargeOver: number | null;
   notifyWeekly: boolean;
+  notifyLowBalance: number | null;
+  notifyBills: boolean;
 }
+
+const SELECT = {
+  ntfyTopic: true,
+  notifyLargeOver: true,
+  notifyWeekly: true,
+  notifyLowBalance: true,
+  notifyBills: true,
+} as const;
 
 /** A JSON body sent by this page, or a form value; `undefined` when the field is absent. */
 const present = (value: unknown) => value !== undefined;
@@ -49,7 +59,7 @@ function parseTopic(value: unknown): ValidationResult<string | null> {
   return { ok: true, value: topic };
 }
 
-function parseLargeAmount(value: unknown): ValidationResult<number | null> {
+function parseAmount(value: unknown, label: string): ValidationResult<number | null> {
   if (value === null || value === '') {
     return { ok: true, value: null };
   }
@@ -58,28 +68,23 @@ function parseLargeAmount(value: unknown): ValidationResult<number | null> {
     typeof value === 'string' ? Number(value.trim()) : typeof value === 'number' ? value : NaN;
 
   if (!Number.isFinite(amount) || amount < 0) {
-    return { ok: false, error: 'Large charge amount must be 0 or more' };
+    return { ok: false, error: `${label} must be 0 or more` };
   }
 
   return { ok: true, value: Math.round(amount * 100) / 100 };
 }
 
-function parseWeekly(value: unknown): ValidationResult<boolean> {
+function parseToggle(value: unknown, name: string): ValidationResult<boolean> {
   if (typeof value !== 'boolean') {
-    return { ok: false, error: 'notifyWeekly must be true or false' };
+    return { ok: false, error: `${name} must be true or false` };
   }
   return { ok: true, value };
 }
 
-const serialize = (user: {
-  ntfyTopic: string | null;
-  notifyLargeOver: number | null;
-  notifyWeekly: boolean;
-}) => ({
-  ntfyTopic: user.ntfyTopic,
-  notifyLargeOver: user.notifyLargeOver,
-  notifyWeekly: user.notifyWeekly,
+const serialize = (user: NotificationSettings) => ({
+  ...user,
   serverConfigured: isNtfyConfigured(),
+  serverUrl: process.env.NTFY_PUBLIC_URL?.trim() || null,
 });
 
 /**
@@ -90,7 +95,7 @@ router.get('/notifications', async (c) => {
   try {
     const user = await prisma.user.findUnique({
       where: { id: c.var.user.id },
-      select: { ntfyTopic: true, notifyLargeOver: true, notifyWeekly: true },
+      select: SELECT,
     });
 
     if (!user) {
@@ -106,8 +111,8 @@ router.get('/notifications', async (c) => {
 
 /**
  * PUT /api/settings/notifications
- * Body: any of `ntfyTopic`, `notifyLargeOver`, `notifyWeekly`. Only the fields sent
- * are changed, so the page can save one control without sending the rest.
+ * Body: any of `ntfyTopic`, `notifyLargeOver`, `notifyWeekly`, `notifyLowBalance`,
+ * `notifyBills`. Only the fields sent are changed, so the page can save one control without sending the rest.
  */
 router.put('/notifications', async (c) => {
   try {
@@ -124,7 +129,7 @@ router.put('/notifications', async (c) => {
     }
 
     if (present(body.notifyLargeOver)) {
-      const amount = parseLargeAmount(body.notifyLargeOver);
+      const amount = parseAmount(body.notifyLargeOver, 'Large charge amount');
       if (!amount.ok) {
         return c.json({ error: amount.error }, 400);
       }
@@ -132,11 +137,27 @@ router.put('/notifications', async (c) => {
     }
 
     if (present(body.notifyWeekly)) {
-      const weekly = parseWeekly(body.notifyWeekly);
+      const weekly = parseToggle(body.notifyWeekly, 'notifyWeekly');
       if (!weekly.ok) {
         return c.json({ error: weekly.error }, 400);
       }
       changes.notifyWeekly = weekly.value;
+    }
+
+    if (present(body.notifyLowBalance)) {
+      const amount = parseAmount(body.notifyLowBalance, 'Low balance amount');
+      if (!amount.ok) {
+        return c.json({ error: amount.error }, 400);
+      }
+      changes.notifyLowBalance = amount.value;
+    }
+
+    if (present(body.notifyBills)) {
+      const bills = parseToggle(body.notifyBills, 'notifyBills');
+      if (!bills.ok) {
+        return c.json({ error: bills.error }, 400);
+      }
+      changes.notifyBills = bills.value;
     }
 
     if (Object.keys(changes).length === 0) {
@@ -146,7 +167,7 @@ router.put('/notifications', async (c) => {
     const user = await prisma.user.update({
       where: { id: userId },
       data: changes,
-      select: { ntfyTopic: true, notifyLargeOver: true, notifyWeekly: true },
+      select: SELECT,
     });
 
     return c.json(serialize(user));
