@@ -1,0 +1,621 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-31T08:58:15Z",
+  "title": "Design System: Mazzy Money",
+  "extensions": {
+    "colorMeta": {
+      "background": {
+        "role": "neutral",
+        "displayName": "Warm Paper",
+        "canonical": "#f6f4ef",
+        "tonalRamp": [
+          "oklch(15% 0.003 89)",
+          "oklch(27% 0.005 89)",
+          "oklch(38% 0.007 89)",
+          "oklch(50% 0.007 89)",
+          "oklch(61% 0.007 89)",
+          "oklch(73% 0.006 89)",
+          "oklch(84% 0.004 89)",
+          "oklch(95% 0.002 89)"
+        ]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#22252b",
+        "tonalRamp": [
+          "oklch(15% 0.006 264)",
+          "oklch(27% 0.009 264)",
+          "oklch(38% 0.011 264)",
+          "oklch(50% 0.012 264)",
+          "oklch(61% 0.012 264)",
+          "oklch(73% 0.010 264)",
+          "oklch(84% 0.007 264)",
+          "oklch(95% 0.003 264)"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 0)",
+          "oklch(27% 0.000 0)",
+          "oklch(38% 0.000 0)",
+          "oklch(50% 0.000 0)",
+          "oklch(61% 0.000 0)",
+          "oklch(73% 0.000 0)",
+          "oklch(84% 0.000 0)",
+          "oklch(95% 0.000 0)"
+        ]
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "Deep Sage",
+        "canonical": "#3d6355",
+        "tonalRamp": [
+          "oklch(15% 0.025 169)",
+          "oklch(27% 0.037 169)",
+          "oklch(38% 0.047 169)",
+          "oklch(50% 0.049 169)",
+          "oklch(61% 0.049 169)",
+          "oklch(73% 0.042 169)",
+          "oklch(84% 0.027 169)",
+          "oklch(95% 0.012 169)"
+        ]
+      },
+      "primary-foreground": {
+        "role": "primary",
+        "displayName": "White on Sage",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 0)",
+          "oklch(27% 0.000 0)",
+          "oklch(38% 0.000 0)",
+          "oklch(50% 0.000 0)",
+          "oklch(61% 0.000 0)",
+          "oklch(73% 0.000 0)",
+          "oklch(84% 0.000 0)",
+          "oklch(95% 0.000 0)"
+        ]
+      },
+      "primary-tint": {
+        "role": "primary",
+        "displayName": "Sage Tint",
+        "canonical": "#e6eee9",
+        "tonalRamp": [
+          "oklch(15% 0.005 159)",
+          "oklch(27% 0.008 159)",
+          "oklch(38% 0.010 159)",
+          "oklch(50% 0.011 159)",
+          "oklch(61% 0.011 159)",
+          "oklch(73% 0.009 159)",
+          "oklch(84% 0.006 159)",
+          "oklch(95% 0.003 159)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Linen",
+        "canonical": "#efece4",
+        "tonalRamp": [
+          "oklch(15% 0.006 90)",
+          "oklch(27% 0.008 90)",
+          "oklch(38% 0.011 90)",
+          "oklch(50% 0.011 90)",
+          "oklch(61% 0.011 90)",
+          "oklch(73% 0.009 90)",
+          "oklch(84% 0.006 90)",
+          "oklch(95% 0.003 90)"
+        ]
+      },
+      "muted-foreground": {
+        "role": "neutral",
+        "displayName": "Quiet Grey",
+        "canonical": "#676359",
+        "tonalRamp": [
+          "oklch(15% 0.008 89)",
+          "oklch(27% 0.012 89)",
+          "oklch(38% 0.015 89)",
+          "oklch(50% 0.016 89)",
+          "oklch(61% 0.016 89)",
+          "oklch(73% 0.014 89)",
+          "oklch(84% 0.009 89)",
+          "oklch(95% 0.004 89)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#e4e0d6",
+        "tonalRamp": [
+          "oklch(15% 0.007 89)",
+          "oklch(27% 0.011 89)",
+          "oklch(38% 0.013 89)",
+          "oklch(50% 0.014 89)",
+          "oklch(61% 0.014 89)",
+          "oklch(73% 0.012 89)",
+          "oklch(84% 0.008 89)",
+          "oklch(95% 0.004 89)"
+        ]
+      },
+      "input": {
+        "role": "neutral",
+        "displayName": "Field Edge",
+        "canonical": "#d0cabc",
+        "tonalRamp": [
+          "oklch(15% 0.010 88)",
+          "oklch(27% 0.015 88)",
+          "oklch(38% 0.019 88)",
+          "oklch(50% 0.020 88)",
+          "oklch(61% 0.020 88)",
+          "oklch(73% 0.017 88)",
+          "oklch(84% 0.011 88)",
+          "oklch(95% 0.005 88)"
+        ]
+      },
+      "ring": {
+        "role": "secondary",
+        "displayName": "Focus Sage",
+        "canonical": "#4f7a6a",
+        "tonalRamp": [
+          "oklch(15% 0.027 169)",
+          "oklch(27% 0.041 169)",
+          "oklch(38% 0.051 169)",
+          "oklch(50% 0.054 169)",
+          "oklch(61% 0.054 169)",
+          "oklch(73% 0.046 169)",
+          "oklch(84% 0.030 169)",
+          "oklch(95% 0.014 169)"
+        ]
+      },
+      "positive": {
+        "role": "secondary",
+        "displayName": "Sage",
+        "canonical": "#4f7a6a",
+        "tonalRamp": [
+          "oklch(15% 0.027 169)",
+          "oklch(27% 0.041 169)",
+          "oklch(38% 0.051 169)",
+          "oklch(50% 0.054 169)",
+          "oklch(61% 0.054 169)",
+          "oklch(73% 0.046 169)",
+          "oklch(84% 0.030 169)",
+          "oklch(95% 0.014 169)"
+        ]
+      },
+      "positive-ink": {
+        "role": "secondary",
+        "displayName": "Sage Ink",
+        "canonical": "#3d6355",
+        "tonalRamp": [
+          "oklch(15% 0.025 169)",
+          "oklch(27% 0.037 169)",
+          "oklch(38% 0.047 169)",
+          "oklch(50% 0.049 169)",
+          "oklch(61% 0.049 169)",
+          "oklch(73% 0.042 169)",
+          "oklch(84% 0.027 169)",
+          "oklch(95% 0.012 169)"
+        ]
+      },
+      "positive-tint": {
+        "role": "secondary",
+        "displayName": "Money-in Tint",
+        "canonical": "#e6eee9",
+        "tonalRamp": [
+          "oklch(15% 0.005 159)",
+          "oklch(27% 0.008 159)",
+          "oklch(38% 0.010 159)",
+          "oklch(50% 0.011 159)",
+          "oklch(61% 0.011 159)",
+          "oklch(73% 0.009 159)",
+          "oklch(84% 0.006 159)",
+          "oklch(95% 0.003 159)"
+        ]
+      },
+      "negative": {
+        "role": "tertiary",
+        "displayName": "Terracotta",
+        "canonical": "#a34f2c",
+        "tonalRamp": [
+          "oklch(15% 0.061 42)",
+          "oklch(27% 0.091 42)",
+          "oklch(38% 0.115 42)",
+          "oklch(50% 0.121 42)",
+          "oklch(61% 0.121 42)",
+          "oklch(73% 0.103 42)",
+          "oklch(84% 0.067 42)",
+          "oklch(95% 0.030 42)"
+        ]
+      },
+      "negative-tint": {
+        "role": "tertiary",
+        "displayName": "Terracotta Tint",
+        "canonical": "#f8ebe3",
+        "tonalRamp": [
+          "oklch(15% 0.009 54)",
+          "oklch(27% 0.013 54)",
+          "oklch(38% 0.017 54)",
+          "oklch(50% 0.018 54)",
+          "oklch(61% 0.018 54)",
+          "oklch(73% 0.015 54)",
+          "oklch(84% 0.010 54)",
+          "oklch(95% 0.004 54)"
+        ]
+      },
+      "compare": {
+        "role": "neutral",
+        "displayName": "Last Month Grey",
+        "canonical": "#b5ae9f",
+        "tonalRamp": [
+          "oklch(15% 0.011 86)",
+          "oklch(27% 0.017 86)",
+          "oklch(38% 0.021 86)",
+          "oklch(50% 0.022 86)",
+          "oklch(61% 0.022 86)",
+          "oklch(73% 0.019 86)",
+          "oklch(84% 0.012 86)",
+          "oklch(95% 0.006 86)"
+        ]
+      },
+      "cat-blue": {
+        "role": "category",
+        "displayName": "Category blue",
+        "canonical": "#3f6485",
+        "tonalRamp": [
+          "oklch(15% 0.034 247)",
+          "oklch(27% 0.051 247)",
+          "oklch(38% 0.065 247)",
+          "oklch(50% 0.068 247)",
+          "oklch(61% 0.068 247)",
+          "oklch(73% 0.058 247)",
+          "oklch(84% 0.037 247)",
+          "oklch(95% 0.017 247)"
+        ]
+      },
+      "cat-teal": {
+        "role": "category",
+        "displayName": "Category teal",
+        "canonical": "#2f6d71",
+        "tonalRamp": [
+          "oklch(15% 0.032 201)",
+          "oklch(27% 0.048 201)",
+          "oklch(38% 0.060 201)",
+          "oklch(50% 0.064 201)",
+          "oklch(61% 0.064 201)",
+          "oklch(73% 0.054 201)",
+          "oklch(84% 0.035 201)",
+          "oklch(95% 0.016 201)"
+        ]
+      },
+      "cat-green": {
+        "role": "category",
+        "displayName": "Category green",
+        "canonical": "#3d6b4f",
+        "tonalRamp": [
+          "oklch(15% 0.034 156)",
+          "oklch(27% 0.051 156)",
+          "oklch(38% 0.065 156)",
+          "oklch(50% 0.068 156)",
+          "oklch(61% 0.068 156)",
+          "oklch(73% 0.058 156)",
+          "oklch(84% 0.038 156)",
+          "oklch(95% 0.017 156)"
+        ]
+      },
+      "cat-amber": {
+        "role": "category",
+        "displayName": "Category amber",
+        "canonical": "#8a5a1f",
+        "tonalRamp": [
+          "oklch(15% 0.048 68)",
+          "oklch(27% 0.072 68)",
+          "oklch(38% 0.091 68)",
+          "oklch(50% 0.096 68)",
+          "oklch(61% 0.096 68)",
+          "oklch(73% 0.082 68)",
+          "oklch(84% 0.053 68)",
+          "oklch(95% 0.024 68)"
+        ]
+      },
+      "cat-rose": {
+        "role": "category",
+        "displayName": "Category rose",
+        "canonical": "#9c4a55",
+        "tonalRamp": [
+          "oklch(15% 0.055 13)",
+          "oklch(27% 0.082 13)",
+          "oklch(38% 0.104 13)",
+          "oklch(50% 0.110 13)",
+          "oklch(61% 0.110 13)",
+          "oklch(73% 0.093 13)",
+          "oklch(84% 0.060 13)",
+          "oklch(95% 0.027 13)"
+        ]
+      },
+      "cat-violet": {
+        "role": "category",
+        "displayName": "Category violet",
+        "canonical": "#6d5786",
+        "tonalRamp": [
+          "oklch(15% 0.039 305)",
+          "oklch(27% 0.058 305)",
+          "oklch(38% 0.073 305)",
+          "oklch(50% 0.077 305)",
+          "oklch(61% 0.077 305)",
+          "oklch(73% 0.066 305)",
+          "oklch(84% 0.043 305)",
+          "oklch(95% 0.019 305)"
+        ]
+      },
+      "cat-slate": {
+        "role": "category",
+        "displayName": "Category slate",
+        "canonical": "#676359",
+        "tonalRamp": [
+          "oklch(15% 0.008 89)",
+          "oklch(27% 0.012 89)",
+          "oklch(38% 0.015 89)",
+          "oklch(50% 0.016 89)",
+          "oklch(61% 0.016 89)",
+          "oklch(73% 0.014 89)",
+          "oklch(84% 0.009 89)",
+          "oklch(95% 0.004 89)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "hero": {
+        "displayName": "Hero",
+        "purpose": "The main number of a page. At most one."
+      },
+      "figure": {
+        "displayName": "Figure",
+        "purpose": "A second-level amount."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "The page h1, drawn by the shell."
+      },
+      "section": {
+        "displayName": "Section",
+        "purpose": "The h2 of a card."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Sentences, names and amounts in rows."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Buttons, links, navigation and support lines."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Dates, account names, chart axes and column headings."
+      }
+    },
+    "shadows": [
+      {
+        "name": "xs",
+        "value": "0 1px 2px rgb(34 37 43 / 0.04)",
+        "purpose": "cards, inputs and checkboxes."
+      },
+      {
+        "name": "sm",
+        "value": "0 1px 3px rgb(34 37 43 / 0.06)",
+        "purpose": "chart tooltips and the active tab."
+      },
+      {
+        "name": "md",
+        "value": "0 4px 16px rgb(34 37 43 / 0.07)",
+        "purpose": "menus and select lists."
+      },
+      {
+        "name": "lg",
+        "value": "0 8px 32px rgb(34 37 43 / 0.07)",
+        "purpose": "dialogs and bottom sheets, over a black layer at 50%."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state-change",
+        "value": "150ms",
+        "purpose": "Colour change on hover and focus."
+      },
+      {
+        "name": "dialog",
+        "value": "200ms",
+        "purpose": "Dialogs and sheets open; sheets close in 150ms."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0.01ms",
+        "purpose": "All animation and transition when reduced motion is set."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one thing to do now.",
+      "html": "<button class=\"ds-btn-primary\">Connect a bank</button>",
+      "css": ".ds-btn-primary{font-family:'Hanken Grotesk Variable',system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:8px 16px;border-radius:10px;font-size:14px;line-height:20px;font-weight:500;white-space:nowrap;cursor:pointer;transition:all .15s;background:var(--primary);color:var(--primary-foreground);border:0;}.ds-btn-primary:hover{background:color-mix(in srgb,var(--primary) 90%,transparent)}.ds-btn-primary:active{background:color-mix(in srgb,var(--primary) 90%,transparent)}.ds-btn-primary:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}@media(min-width:768px){.ds-btn-primary{height:36px}}"
+    },
+    {
+      "name": "Outline button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "The other choices.",
+      "html": "<button class=\"ds-btn-outline\">Clear filters</button>",
+      "css": ".ds-btn-outline{font-family:'Hanken Grotesk Variable',system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:8px 16px;border-radius:10px;font-size:14px;line-height:20px;font-weight:500;white-space:nowrap;cursor:pointer;transition:all .15s;background:var(--card);color:var(--foreground);border:1px solid var(--input);}.ds-btn-outline:hover{background:var(--muted)}.ds-btn-outline:active{background:var(--muted)}.ds-btn-outline:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}@media(min-width:768px){.ds-btn-outline{height:36px}}"
+    },
+    {
+      "name": "Destructive button",
+      "kind": "button",
+      "refersTo": "button-destructive",
+      "description": "Confirms a delete or a removal.",
+      "html": "<button class=\"ds-btn-delete\">Delete budget</button>",
+      "css": ".ds-btn-delete{font-family:'Hanken Grotesk Variable',system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:8px 16px;border-radius:10px;font-size:14px;line-height:20px;font-weight:500;white-space:nowrap;cursor:pointer;transition:all .15s;background:var(--negative);color:#fff;border:0;}.ds-btn-delete:hover{background:color-mix(in srgb,var(--negative) 90%,transparent)}.ds-btn-delete:active{background:color-mix(in srgb,var(--negative) 90%,transparent)}.ds-btn-delete:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}@media(min-width:768px){.ds-btn-delete{height:36px}}"
+    },
+    {
+      "name": "Text field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A field with a visible label.",
+      "html": "<label class=\"ds-field\">Amount<input class=\"ds-input\" placeholder=\"0.00\"></label>",
+      "css": ".ds-field{font-family:'Hanken Grotesk Variable',system-ui,sans-serif;display:grid;gap:8px;font-size:14px;font-weight:500;color:var(--foreground)}.ds-input{font-family:'Hanken Grotesk Variable',system-ui,sans-serif;height:44px;box-sizing:border-box;padding:4px 12px;border:1px solid var(--input);border-radius:10px;background:var(--card);color:var(--foreground);font-size:16px;box-shadow:0 1px 2px rgb(34 37 43 / .04)}.ds-input::placeholder{color:var(--muted-foreground)}.ds-input:hover,.ds-input:active{border-color:var(--input)}.ds-input:focus-visible{outline:none;border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}@media(min-width:768px){.ds-input{height:36px;font-size:14px}}"
+    },
+    {
+      "name": "Active sidebar item",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "The current place in the desktop sidebar.",
+      "html": "<a class=\"ds-nav\" href=\"#\" aria-current=\"page\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/></svg>Dashboard</a>",
+      "css": ".ds-nav{font-family:'Hanken Grotesk Variable',system-ui,sans-serif;display:flex;align-items:center;gap:12px;width:192px;padding:8px 12px;border-radius:10px;background:var(--primary-tint);color:var(--primary);font-size:14px;line-height:20px;font-weight:500;text-decoration:none}.ds-nav:hover,.ds-nav:active{background:var(--primary-tint)}.ds-nav:focus-visible{outline:2px solid var(--ring);outline-offset:2px}"
+    },
+    {
+      "name": "Balance card",
+      "kind": "card",
+      "refersTo": "sheet",
+      "description": "One card, hairline rows, the balance words.",
+      "html": "<section class=\"ds-card\"><h2 class=\"ds-card-h\">Balances</h2><a class=\"ds-row\" href=\"#\"><span class=\"ds-badge\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/></svg></span><span class=\"ds-name\">Everyday Checking<small>First Bank ••4821</small></span><span class=\"ds-amt\">$6,120.18<small>available</small></span></a><a class=\"ds-row\" href=\"#\"><span class=\"ds-badge\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/></svg></span><span class=\"ds-name\">Rewards Card<small>$4,880.00 available credit</small></span><span class=\"ds-amt\">$120.00<small>owed</small></span></a></section>",
+      "css": ".ds-card{font-family:'Hanken Grotesk Variable',system-ui,sans-serif;background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:0 1px 2px rgb(34 37 43 / .04);color:var(--foreground);padding:16px;max-width:360px}.ds-card-h{margin:0 0 4px;font-size:18px;line-height:28px;font-weight:600}.ds-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);color:var(--foreground);text-decoration:none;transition:background .15s}.ds-row:last-child{border-bottom:0}.ds-row:hover,.ds-row:active{background:var(--background)}.ds-row:focus-visible{outline:2px solid var(--ring);outline-offset:2px}.ds-badge{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;color:var(--cat-blue);background:color-mix(in srgb,var(--cat-blue) 12%,white)}.ds-name{flex:1;min-width:0;font-size:16px;font-weight:500}.ds-amt{text-align:right;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}.ds-row small{display:block;font-size:12px;line-height:16px;font-weight:400;color:var(--muted-foreground)}"
+    },
+    {
+      "name": "Budget bar",
+      "kind": "custom",
+      "description": "Sage inside the budget; terracotta and the word \"over\" when past it.",
+      "html": "<div class=\"ds-budget\"><div class=\"ds-budget-top\"><span>Food &amp; Dining</span><b>$36 over</b></div><div class=\"ds-track\"><i></i></div></div>",
+      "css": ".ds-budget{font-family:'Hanken Grotesk Variable',system-ui,sans-serif;max-width:360px;color:var(--foreground)}.ds-budget-top{display:flex;justify-content:space-between;font-size:16px;font-weight:500}.ds-budget-top b{font-size:14px;font-weight:500;color:var(--negative);font-variant-numeric:tabular-nums}.ds-track{height:6px;margin-top:8px;border-radius:999px;background:var(--muted);overflow:hidden}.ds-track i{display:block;height:100%;width:100%;border-radius:999px;background:var(--negative)}"
+    },
+    {
+      "name": "Category chip",
+      "kind": "chip",
+      "description": "A category that you can press to change.",
+      "html": "<button class=\"ds-chip\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2\"/><path d=\"M7 2v20\"/><path d=\"M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7\"/></svg>Food &amp; Dining</button>",
+      "css": ".ds-chip{font-family:'Hanken Grotesk Variable',system-ui,sans-serif;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:0;border-radius:999px;background:var(--muted);color:var(--foreground);font-size:14px;line-height:20px;cursor:pointer}.ds-chip svg{color:var(--cat-amber)}.ds-chip:hover,.ds-chip:active{background:var(--secondary)}.ds-chip:focus-visible{outline:2px solid var(--ring);outline-offset:2px}"
+    },
+    {
+      "name": "Error banner",
+      "kind": "custom",
+      "refersTo": "error-banner",
+      "description": "A failed load or save, with the way out beside it.",
+      "html": "<div class=\"ds-error\" role=\"alert\"><span>Could not load budgets.</span><button class=\"ds-error-btn\">Try again</button></div>",
+      "css": ".ds-error{font-family:'Hanken Grotesk Variable',system-ui,sans-serif;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-radius:10px;background:var(--negative-tint);color:var(--negative);font-size:14px}.ds-error-btn{font-family:'Hanken Grotesk Variable',system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:8px 16px;border-radius:10px;font-size:14px;line-height:20px;font-weight:500;white-space:nowrap;cursor:pointer;transition:all .15s;height:40px;padding:0 12px;background:var(--card);color:var(--foreground);border:1px solid var(--input);}.ds-error-btn:hover{background:var(--muted)}.ds-error-btn:active{background:var(--muted)}.ds-error-btn:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}@media(min-width:768px){.ds-error-btn{height:36px}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Household Ledger",
+    "overview": "The app looks and works like the budgeting apps that people know: white cards, a left sidebar, a phone tab bar, category icons and simple charts. A new user must not have to learn the layout.\n\nThe character is in the colour and the voice. The page is warm paper. Text is ink. Sage is for action and for money in. Terracotta is a warning, so it is rare. The words are plain and calm. Overspending is stated as a fact, never as a fault.\n\nThe phone is the main use, with one thumb. A desktop shows more at the same time, never less. The look to stay away from, in the owner's words, is \"vibe-coded\": gradient hero cards, emoji icons and generic Tailwind cards.",
+    "keyCharacteristics": [
+      "One white card for each question, on a warm paper page.",
+      "Large figures, small titles.",
+      "Hairlines first, very soft shadows second.",
+      "One accent colour, deep sage.",
+      "The same icon and hue for a category on every screen.",
+      "The same-day line on the dashboard: this month in ink, last month in grey."
+    ],
+    "rules": [
+      {
+        "name": "The Money Colour Rule",
+        "body": "Spending is ink. Money in and saved money are sage. Going over a budget is terracotta. Budget bars are the one place where spending shows as sage: the colour there answers \"am I inside my budget?\".",
+        "section": "colors"
+      },
+      {
+        "name": "The Rare Terracotta Rule",
+        "body": "If a calm, correct screen shows terracotta, something is wrong. Ordinary spending is never terracotta.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Signals Rule",
+        "body": "Colour never carries the meaning alone. Over budget also says \"over\". Money in has \"+\" in a list, or a label such as \"Income\". An old balance says \"Old balance\".",
+        "section": "colors"
+      },
+      {
+        "name": "The Token Rule",
+        "body": "Do not write a hex colour in a component. Use a class (`text-ink`) or a variable (`var(--foreground)`).",
+        "section": "colors"
+      },
+      {
+        "name": "The Three Text Sizes Rule",
+        "body": "Normal text is 16, 14 or 12 pixels. Do not write `text-[15px]` or another free size.",
+        "section": "typography"
+      },
+      {
+        "name": "The Figures Lead Rule",
+        "body": "Weights are 400, 500 and 600. Titles stay small so that the amounts lead. Names and amounts in rows are never 12 pixels.",
+        "section": "typography"
+      },
+      {
+        "name": "The Whole Amount Rule",
+        "body": "Amounts use `tabular-nums` and never break or shorten. A long name shortens with `truncate` instead.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Card Rule",
+        "body": "One `.sheet` answers one question. A card never goes inside a card. Inside a card, separate parts with a hairline.",
+        "section": "layout"
+      },
+      {
+        "name": "The Thumb Rule",
+        "body": "Main controls are 44px high on a phone. The small button is 40px, which is the minimum. Nothing scrolls sideways at 360px.",
+        "section": "layout"
+      },
+      {
+        "name": "The Hairline First Rule",
+        "body": "To separate two things, use space, then a hairline. Do not use a stronger shadow.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Card Credit Rule",
+        "body": "Available credit is not money you have. Show it only as a second line (\"$4,880.00 available credit\"). Never add it to cash or to a total.",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do use the shared parts in `components/shared/` and the tokens in `index.css`.",
+      "Do keep phone actions 44px high, and never less than 40px.",
+      "Do write short, plain, sentence-case words. Start a button with a verb: \"Connect a bank\", \"Clear filters\", \"Delete budget\".",
+      "Do say what happened and what to do next in an error. Example: \"Could not delete this budget. Try again.\"",
+      "Do keep the calm reflection sentence on the dashboard: facts first, then what is over.",
+      "Do show how old a balance is, and show \"Old balance\" when the bank needs a login.",
+      "Do keep text contrast at 4.5:1 or more.",
+      "Do use hairline rows in a `.sheet` for each list or table."
+    ],
+    "donts": [
+      "Don't use gradients, glass, blur, glow, emoji icons, decorative tiles or coloured side stripes.",
+      "Don't put small uppercase labels above headings.",
+      "Don't add a new accent colour or tint a whole section for decoration.",
+      "Don't use terracotta for ordinary spending.",
+      "Don't put a card inside a card.",
+      "Don't add available card credit to cash.",
+      "Don't make text lighter with opacity. Use `text-muted-foreground`.",
+      "Don't use a pill for a plain fact.",
+      "Don't label a button \"OK\", \"Submit\" or \"Continue\".",
+      "Don't state a cause or a number that the data does not prove.",
+      "Don't blame the person or use slogans."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "de10f749ff3d447ece9a1c955a7514444bfc259533af3df790b52c70baed91b5"
+  }
+}

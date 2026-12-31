@@ -66,9 +66,9 @@ const trends = [
   { month: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }), income: 5000, expenses: 2200 },
 ];
 
-const renderPage = () =>
+const renderPage = (initialEntry = '/insights') =>
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <InsightsPage />
     </MemoryRouter>
   );
@@ -114,24 +114,17 @@ describe('Reports page', () => {
     vi.unstubAllGlobals();
   });
 
-  it('draws the whole report as one sheet with ruled sections, not a stack of cards', async () => {
+  it('draws each section of the report as its own card under the page title', async () => {
     const { container } = renderPage();
     await screen.findByTestId('category-ledger');
 
-    const sheets = container.querySelectorAll('.sheet');
-    expect(sheets).toHaveLength(1);
-    expect(sheets[0].textContent).toContain('Where the money went');
-    expect(sheets[0].textContent).toContain('Month by month');
-    expect(sheets[0].textContent).toContain('Cash flow');
-    expect(sheets[0].textContent).toContain('Changes this month');
-    expect(sheets[0].textContent).toContain('Top merchants');
-
-    // Every section after the figures is divided by a hairline rule.
-    const sections = sheets[0].querySelectorAll(':scope > section');
-    expect(sections.length).toBe(6);
-    Array.from(sections)
-      .slice(1)
-      .forEach((section) => expect(section.className).toContain('border-t border-rule'));
+    const sheets = container.querySelectorAll('section.sheet');
+    expect(sheets).toHaveLength(6);
+    expect(screen.getByRole('heading', { name: 'Spending by category' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Income and spending' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Cash flow' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Changes this month' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Top merchants' })).toBeInTheDocument();
 
     // One title only, and it comes from the layout.
     expect(container.querySelectorAll('h1')).toHaveLength(1);
@@ -151,14 +144,14 @@ describe('Reports page', () => {
     expect(screen.getByText('You kept 56% of your income.')).toBeInTheDocument();
   });
 
-  it('shows a negative net with a real minus sign, never terra', async () => {
+  it('shows a negative net with a real minus sign, never negative', async () => {
     getTransactions.mockResolvedValue(listResponse(1000, 1600));
     renderPage();
 
     const figures = await screen.findByTestId('figures');
     const net = within(figures).getByText('−$600');
     expect(net).toBeInTheDocument();
-    expect(net.className).not.toContain('text-terra');
+    expect(net.className).not.toContain('text-negative');
     expect(screen.getByText('Spending was 60% more than income.')).toBeInTheDocument();
   });
 
@@ -167,7 +160,7 @@ describe('Reports page', () => {
 
     const ledger = await screen.findByTestId('category-ledger');
     const names = Array.from(ledger.querySelectorAll('li')).map((row) =>
-      row.firstElementChild?.textContent
+      row.querySelector('[data-role="category-name"]')?.textContent
     );
     expect(names).toEqual(['Housing', 'Groceries', 'Transportation']);
 
@@ -177,21 +170,21 @@ describe('Reports page', () => {
     expect(within(first as HTMLElement).getByText('64%')).toBeInTheDocument();
   });
 
-  it('draws the spending bars in ink, never sage', async () => {
+  it('draws the spending bars in ink, never positive', async () => {
     renderPage();
 
     const ledger = await screen.findByTestId('category-ledger');
     const bars = Array.from(ledger.querySelectorAll<HTMLElement>('[data-bar-fill="spending"]'));
 
-    // Spending is ink everywhere; sage is only money in and money kept.
+    // Spending is ink everywhere; positive is only money in and money kept.
     expect(bars).toHaveLength(3);
     bars.forEach((bar) => {
       expect(bar.className).toContain('bg-ink');
-      expect(bar.className).not.toContain('bg-sage');
+      expect(bar.className).not.toContain('bg-positive');
     });
   });
 
-  it('puts each category bar on its own full-width line under the name on a phone', async () => {
+  it('puts each category bar on its own full-width line under the name', async () => {
     renderPage();
 
     const ledger = await screen.findByTestId('category-ledger');
@@ -199,11 +192,11 @@ describe('Reports page', () => {
     const track = row.querySelector<HTMLElement>('[data-bar="spending"]');
     const fill = row.querySelector<HTMLElement>('[data-bar-fill="spending"]');
 
-    // The bar spans the whole row below md and shares the line above it.
     expect(track?.className).toContain('w-full');
-    expect(track?.className).toContain('order-last');
-    expect(track?.className).toContain('md:w-auto');
-    expect(track?.className).toContain('md:order-none');
+    expect(track?.className).toContain('basis-full');
+    // The bar is as long as the percent beside it says.
+    const percent = parseInt(within(row).getByText(/^\d+%$/).textContent ?? '', 10);
+    expect(Math.round(parseFloat(fill?.style.width ?? ''))).toBe(percent);
     // The fill is spending, so it is ink.
     expect(fill?.className).toContain('bg-ink');
   });
@@ -221,12 +214,14 @@ describe('Reports page', () => {
 
     const ledger = await screen.findByTestId('category-ledger');
     const names = Array.from(ledger.querySelectorAll('li')).map((row) =>
-      row.firstElementChild?.textContent
+      row.querySelector('[data-role="category-name"]')?.textContent
     );
     expect(names).toHaveLength(9);
     expect(names[8]).toBe('Other');
-    // The ninth category is folded into Other.
-    expect(within(ledger.querySelectorAll('li')[8] as HTMLElement).getByText('$92.00')).toBeInTheDocument();
+    // The ninth category is folded into Other, so the rolled-up row is not a single-category link.
+    const otherRow = ledger.querySelectorAll('li')[8] as HTMLElement;
+    expect(within(otherRow).getByText('$92.00')).toBeInTheDocument();
+    expect(within(otherRow).queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('keeps the ledger honest when spending has no category', async () => {
@@ -240,6 +235,80 @@ describe('Reports page', () => {
       expect(within(ledger).getByText('Not categorized')).toBeInTheDocument();
     });
     expect(within(ledger).getByText('$500.00')).toBeInTheDocument();
+    const uncategorizedRow = ledger.querySelectorAll('li')[1] as HTMLElement;
+    expect(within(uncategorizedRow).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('links real categories, changes, and merchants to filtered transactions', async () => {
+    getInsights.mockResolvedValue({
+      insights: [{ category: 'Groceries', change: 82, percentChange: 24.4 }],
+    });
+    getMerchants.mockResolvedValue({
+      merchants: [
+        { name: 'Maple Court Apartments', totalSpent: 4350, transactionCount: 1 },
+        { name: 'Whole Foods', totalSpent: 600, transactionCount: 4 },
+      ],
+    });
+
+    renderPage();
+
+    const ledger = await screen.findByTestId('category-ledger');
+    const housingLink = within(ledger).getByRole('link', { name: /Housing/ });
+    expect(housingLink.getAttribute('href')).toContain('/transactions?');
+    expect(housingLink.getAttribute('href')).toContain('category=Housing');
+    expect(housingLink.getAttribute('href')).toContain(`from=${monthsAgoStart(2)}`);
+
+    const changesSection = screen.getByRole('region', { name: 'Changes this month' });
+    const changeLink = within(changesSection).getByRole('link', { name: /Groceries is up/ });
+    expect(changeLink.getAttribute('href')).toContain('category=Groceries');
+    expect(changeLink.getAttribute('href')).toContain(`from=${monthsAgoStart(0)}`);
+
+    const merchantsSection = screen.getByRole('region', { name: 'Top merchants' });
+    const merchantLink = within(merchantsSection).getByRole('link', {
+      name: /Maple Court Apartments/,
+    });
+    expect(merchantLink.getAttribute('href')).toContain('search=Maple+Court+Apartments');
+    expect(merchantLink.getAttribute('href')).toContain(`from=${monthsAgoStart(2)}`);
+    expect(within(merchantsSection).getByText('1 payment')).toBeInTheDocument();
+    expect(within(merchantsSection).getByText('4 payments')).toBeInTheDocument();
+    expect(merchantsSection.textContent).not.toContain('purchase');
+  });
+
+  it('shows 5 merchants and a Show all 10 toggle on phone, and two 5-row columns on desktop', async () => {
+    const tenMerchants = Array.from({ length: 10 }, (_, index) => ({
+      name: `Merchant ${index + 1}`,
+      totalSpent: 500 - index * 20,
+      transactionCount: index + 1,
+    }));
+    getMerchants.mockResolvedValue({ merchants: tenMerchants });
+
+    // Phone: 5 visible initially, expanding to all 10 on click.
+    stubViewport(true);
+    const { unmount } = renderPage();
+
+    const phoneSection = await screen.findByRole('region', { name: 'Top merchants' });
+    await waitFor(() => expect(within(phoneSection).getAllByRole('listitem')).toHaveLength(5));
+    expect(within(phoneSection).queryByText('Merchant 6')).not.toBeInTheDocument();
+
+    fireEvent.click(within(phoneSection).getByRole('button', { name: 'Show all 10' }));
+    expect(within(phoneSection).getAllByRole('listitem')).toHaveLength(10);
+    expect(within(phoneSection).getByText('Merchant 10')).toBeInTheDocument();
+
+    unmount();
+
+    // Desktop: two lists of 5 reading down each column.
+    stubViewport(false);
+    renderPage();
+
+    const desktopSection = await screen.findByRole('region', { name: 'Top merchants' });
+    await waitFor(() => expect(within(desktopSection).getAllByRole('list')).toHaveLength(2));
+    const [leftCol, rightCol] = within(desktopSection).getAllByRole('list');
+    expect(within(leftCol).getAllByRole('listitem')).toHaveLength(5);
+    expect(within(leftCol).getByText('Merchant 1')).toBeInTheDocument();
+    expect(within(leftCol).getByText('Merchant 5')).toBeInTheDocument();
+    expect(within(rightCol).getAllByRole('listitem')).toHaveLength(5);
+    expect(within(rightCol).getByText('Merchant 6')).toBeInTheDocument();
+    expect(within(rightCol).getByText('Merchant 10')).toBeInTheDocument();
   });
 
   it('says a category is new when last month had no baseline to compare with', async () => {
@@ -268,7 +337,7 @@ describe('Reports page', () => {
     ).toBeInTheDocument();
   });
 
-  it('asks for the new date range when the period changes', async () => {
+  it('asks for the new date range when the period changes and keeps it in the URL', async () => {
     renderPage();
     await screen.findByTestId('category-ledger');
 
@@ -284,6 +353,33 @@ describe('Reports page', () => {
     expect(getSpendingByCategory).toHaveBeenLastCalledWith(
       expect.objectContaining({ dateFrom: monthsAgoStart(11) })
     );
+    expect(getMerchants).toHaveBeenLastCalledWith(
+      10,
+      expect.objectContaining({ dateFrom: monthsAgoStart(11) })
+    );
+    expect(screen.getByRole('button', { name: '1Y' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('reads a valid range from the address and ignores an invalid one', async () => {
+    const { unmount } = renderPage('/insights?range=1y');
+    await screen.findByTestId('category-ledger');
+
+    expect(screen.getByRole('button', { name: '1Y' })).toHaveAttribute('aria-pressed', 'true');
+    expect(getTransactions.mock.calls[0][0]).toMatchObject({ dateFrom: monthsAgoStart(11) });
+    unmount();
+
+    vi.clearAllMocks();
+    getTransactions.mockResolvedValue(listResponse(5000, 2200));
+    getSpendingByCategory.mockResolvedValue(categoryRows);
+    getMonthlyTrends.mockResolvedValue(trends);
+    getInsights.mockResolvedValue({ insights: [] });
+    getMerchants.mockResolvedValue({ merchants: [] });
+
+    renderPage('/insights?range=bogus');
+    await screen.findByTestId('category-ledger');
+
+    expect(screen.getByRole('button', { name: '3M' })).toHaveAttribute('aria-pressed', 'true');
+    expect(getTransactions.mock.calls[0][0]).toMatchObject({ dateFrom: monthsAgoStart(2) });
   });
 
   it('says so when the period has no transactions', async () => {
@@ -291,35 +387,52 @@ describe('Reports page', () => {
     getSpendingByCategory.mockResolvedValue([]);
     renderPage();
 
-    expect(
-      await screen.findByText('No transactions in this period. Try a longer period.')
-    ).toBeInTheDocument();
-    expect(screen.getByText('No spending recorded in this period.')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Nothing to report yet' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Connect a bank' })).toHaveAttribute('href', '/connections');
+    expect(screen.getByRole('group', { name: 'Period' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Spending by category' })).not.toBeInTheDocument();
   });
 
-  it('shows a ranked cash-flow list instead of the diagram below 640 px', async () => {
+  it('shows a stacked cash-flow bar instead of the diagram below 640 px', async () => {
     stubViewport(true);
     renderPage();
 
-    const list = await screen.findByTestId('cash-flow-list');
-    const rows = Array.from(list.querySelectorAll('li')).map((row) => row.textContent ?? '');
+    const summary = await screen.findByTestId('cash-flow-summary');
+    const rows = Array.from(summary.querySelectorAll('li')).map((row) => row.textContent ?? '');
 
-    // Largest flow first, labelled by category (the section says it is income) with share and amount.
-    expect(rows[0]).toContain('Housing');
-    expect(rows[0]).toContain('28%');
-    expect(rows[0]).toContain('$1,400.00');
-    expect(rows[1]).toContain('Groceries');
-    expect(rows[1]).toContain('12%');
+    // Spent and saved as shares of income, with real amounts and percentages.
+    expect(rows[0]).toContain('Spent');
+    expect(rows[0]).toContain('$2,200.00');
+    expect(rows[0]).toContain('44%');
+    expect(rows[1]).toContain('Saved');
+    expect(rows[1]).toContain('$2,800.00');
+    expect(rows[1]).toContain('56%');
 
-    // No diagram at all, and the list bars are thin and ink for spending.
+    // No diagram at all, and one 16px stacked bar in ink + positive.
     expect(screen.queryByTestId('cash-flow-diagram')).not.toBeInTheDocument();
     expect(document.querySelector('svg[role="img"]')).toBeNull();
-    const bars = Array.from(list.querySelectorAll<HTMLElement>('[data-bar-fill="spending"]'));
-    expect(bars.length).toBeGreaterThan(0);
-    bars.forEach((bar) => {
-      expect(bar.className).toContain('h-1.5');
-      expect(bar.className).toContain('bg-ink');
-    });
+    const spentBar = summary.querySelector<HTMLElement>('[data-bar-fill="spending"]');
+    const savedBar = summary.querySelector<HTMLElement>('[data-bar-fill="saved"]');
+    expect(spentBar?.className).toContain('bg-ink');
+    expect(spentBar?.className).toContain('h-4');
+    expect(savedBar?.className).toContain('bg-positive');
+    expect(savedBar?.className).toContain('h-4');
+  });
+
+  it('draws an all-ink phone cash-flow bar when spending is ahead of income', async () => {
+    stubViewport(true);
+    getTransactions.mockResolvedValue(listResponse(1000, 1600));
+    getSpendingByCategory.mockResolvedValue([{ category: 'Housing', amount: 1600 }]);
+    renderPage();
+
+    const summary = await screen.findByTestId('cash-flow-summary');
+    const spentBar = summary.querySelector<HTMLElement>('[data-bar-fill="spending"]');
+    expect(spentBar?.className).toContain('bg-ink');
+    expect(spentBar?.style.width).toBe('100%');
+    expect(summary.querySelector('[data-bar-fill="saved"]')).toBeNull();
+    expect(
+      screen.getByText('Spending was $600 more than income in this period.')
+    ).toBeInTheDocument();
   });
 
   it('keeps the diagram on a wide screen', async () => {
@@ -327,7 +440,7 @@ describe('Reports page', () => {
     renderPage();
 
     expect(await screen.findByTestId('cash-flow-diagram')).toBeInTheDocument();
-    expect(screen.queryByTestId('cash-flow-list')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('cash-flow-summary')).not.toBeInTheDocument();
   });
 
   it('puts every desktop label outside the bands, never on one', async () => {

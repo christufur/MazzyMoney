@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { AlertCircle, RefreshCw } from 'lucide-react';
 import SidebarLayout from '../components/layout/SidebarLayout';
 import {
   accountAPI,
+  analyticsAPI,
   budgetAPI,
   monthNoteAPI,
   networthAPI,
@@ -13,79 +14,80 @@ import {
   type NetWorthResponse,
   type RecurringSeries,
 } from '../services/api';
+import { BalancesCard, dailyAccounts } from '@/components/dashboard/BalancesCard';
+import { BudgetsCard } from '@/components/dashboard/BudgetsCard';
+import { ComingUpCard } from '@/components/dashboard/ComingUpCard';
+import { NetWorthCard } from '@/components/dashboard/NetWorthCard';
+import { ReviewCard, ReviewLine, type ReviewRow } from '@/components/dashboard/ReviewCard';
+import { SpendingCard } from '@/components/dashboard/SpendingCard';
+import connectBankImage from '@/assets/illustrations/connect-bank.svg';
+import { EmptyState } from '@/components/shared/EmptyState';
+import { ErrorBanner } from '@/components/shared/ErrorBanner';
+import { MonthStepper } from '@/components/shared/MonthStepper';
+import { usePhoneLayout } from '@/components/transactions/usePhoneLayout';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
-import { cn } from '@/lib/utils';
-import { addMonths, money, moneyWhole, monthKey, monthName, parseMonth, rangeFor } from '@/lib/money';
+import { onSynced, syncNow, useSyncing } from '@/lib/freshData';
+import { addMonths, monthKey, monthName, parseMonth, rangeFor, wholeDiff } from '@/lib/money';
 import { reflectOnMonth } from '@/lib/reflection';
-import { historyChange, realHistory } from '@/lib/networth';
+import { buildSpendingTrend, spendingComparison, type DailySpend } from '@/lib/spendingTrend';
+import { cn } from '@/lib/utils';
 
 interface Summary { income: number; expenses: number }
-interface ReviewRow { id: string; date: string; name: string; merchantName?: string | null; merchantDisplay?: string | null; amount: number; primaryCategory?: string | null }
-interface SyncInfo { connected: boolean; status: string; lastSyncAt: string | null }
+interface SyncInfo {
+  connected: boolean;
+  status: string;
+  items?: { status: string; institutionName: string | null }[];
+}
 
-const shortDate = (iso: string) =>
-  new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const MONTH_PARAM = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-const since = (iso: string | null) => {
-  if (!iso) return 'Not synced yet';
-  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  if (min < 1) return 'Synced just now';
-  if (min < 60) return `Synced ${min} min ago`;
-  const h = Math.round(min / 60);
-  return h < 24 ? `Synced ${h} h ago` : `Synced ${new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
-};
-
-const Figure: React.FC<{ label: string; value: string; tone?: 'sage' | 'terra' }> = ({ label, value, tone }) => (
-  <div className="border-b border-rule pb-3">
-    <div className="text-sm text-muted-foreground">{label}</div>
-    <div className={cn('mt-1 text-figure font-semibold tabular-nums', tone === 'sage' && 'text-sage-ink', tone === 'terra' && 'text-terra')}>
-      {value}
-    </div>
-  </div>
-);
-
-const PlanLine: React.FC<{ b: Budget }> = ({ b }) => {
-  const over = b.spent > b.available;
-  const pct = b.available > 0 ? Math.min(100, (b.spent / b.available) * 100) : b.spent > 0 ? 100 : 0;
-  return (
-    <li className="ledger-line grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-4 py-3 text-[15px]">
-      <span className="truncate">{b.category}</span>
-      <span className="h-2 rounded-sm bg-muted" aria-hidden>
-        <span className={cn('block h-2 rounded-sm', over ? 'bg-terra' : 'bg-sage')} style={{ width: `${pct}%` }} />
-      </span>
-      <span className={cn('text-right tabular-nums', over ? 'text-terra' : 'text-muted-foreground')}>
-        <span className={cn('font-medium', !over && 'text-ink')}>{moneyWhole(b.spent)}</span> / {moneyWhole(b.available)}
-      </span>
-    </li>
-  );
+const daysInMonthOf = (key: string) => {
+  const d = parseMonth(key);
+  return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
 };
 
 const Overview: React.FC = () => {
   const thisMonth = monthKey(new Date());
-  const [month, setMonth] = useState(thisMonth);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawMonth = searchParams.get('month');
+  const month =
+    rawMonth && MONTH_PARAM.test(rawMonth) && rawMonth <= thisMonth ? rawMonth : thisMonth;
   const isCurrent = month === thisMonth;
+  const isPhone = usePhoneLayout();
+  const syncing = useSyncing();
+
+  const setMonth = useCallback(
+    (nextMonth: string) => {
+      const next = new URLSearchParams(searchParams);
+      if (nextMonth === thisMonth) next.delete('month');
+      else next.set('month', nextMonth);
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams, thisMonth]
+  );
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<Summary>({ income: 0, expenses: 0 });
   const [lastSaved, setLastSaved] = useState<number | null>(null);
+  const [dailySpend, setDailySpend] = useState<{ current: DailySpend[]; previous: DailySpend[] } | null>(null);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [review, setReview] = useState<{ rows: ReviewRow[]; total: number }>({ rows: [], total: 0 });
   const [upcoming, setUpcoming] = useState<RecurringSeries[]>([]);
   const [netWorth, setNetWorth] = useState<NetWorthResponse | null>(null);
   const [sync, setSync] = useState<SyncInfo | null>(null);
   const [connected, setConnected] = useState<boolean | null>(null);
-  const [syncing, setSyncing] = useState(false);
   const [target, setTarget] = useState<number | null>(null);
   // The month a "Close …" link points at: last month in the first week, or a past month on view. Null once closed.
   const [toClose, setToClose] = useState<string | null>(null);
   const [closedAt, setClosedAt] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  /** `quiet` keeps the numbers on the page while the new ones load. */
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError(null);
     const today = new Date().getDate();
+    const prevMonth = addMonths(month, -1);
     try {
       const [monthTx, budgetRes, accounts] = await Promise.all([
         transactionAPI.getTransactions({ ...rangeFor(month), limit: 1 }),
@@ -97,21 +99,27 @@ const Overview: React.FC = () => {
       setConnected(Boolean(accounts?.connected));
 
       // Secondary panels: a failure here leaves the panel empty instead of failing the page.
-      const [prevTx, reviewTx, rec, nw, st, mine, prevNote] = await Promise.allSettled([
-        transactionAPI.getTransactions({ ...rangeFor(addMonths(month, -1), isCurrent ? today : undefined), limit: 1 }),
-        transactionAPI.getTransactions({ reviewed: false, limit: 6 }),
+      const [prevTx, reviewTx, rec, nw, st, mine, prevNote, curDaily, prevDaily] = await Promise.allSettled([
+        transactionAPI.getTransactions({ ...rangeFor(prevMonth, isCurrent ? today : undefined), limit: 1 }),
+        transactionAPI.getTransactions({ reviewed: false, limit: 4 }),
         recurringAPI.getAll(),
         networthAPI.get('6m'),
         transactionAPI.getSyncStatus(),
         monthNoteAPI.get(month),
-        isCurrent ? monthNoteAPI.get(addMonths(month, -1)) : Promise.resolve(null),
+        isCurrent ? monthNoteAPI.get(prevMonth) : Promise.resolve(null),
+        analyticsAPI.getDailySpending(rangeFor(month)),
+        analyticsAPI.getDailySpending(rangeFor(prevMonth)),
       ]);
-      setLastSaved(prevTx.status === 'fulfilled' && prevTx.value.summary
-        ? (prevTx.value.summary.income ?? 0) - (prevTx.value.summary.expenses ?? 0)
-        : null);
-      setReview(reviewTx.status === 'fulfilled'
-        ? { rows: reviewTx.value.transactions ?? [], total: reviewTx.value.pagination?.totalCount ?? 0 }
-        : { rows: [], total: 0 });
+      setLastSaved(
+        prevTx.status === 'fulfilled' && prevTx.value.summary
+          ? wholeDiff(prevTx.value.summary.income ?? 0, prevTx.value.summary.expenses ?? 0)
+          : null
+      );
+      setReview(
+        reviewTx.status === 'fulfilled'
+          ? { rows: (reviewTx.value.transactions ?? []).slice(0, 4), total: reviewTx.value.pagination?.totalCount ?? 0 }
+          : { rows: [], total: 0 }
+      );
       setUpcoming(rec.status === 'fulfilled' ? rec.value.upcoming.slice(0, 5) : []);
       setNetWorth(nw.status === 'fulfilled' ? nw.value : null);
       setSync(st.status === 'fulfilled' ? st.value : null);
@@ -124,6 +132,16 @@ const Overview: React.FC = () => {
       } else {
         setToClose(own && !own.closedAt ? month : null);
       }
+      if (
+        curDaily.status === 'fulfilled' &&
+        prevDaily.status === 'fulfilled' &&
+        Array.isArray(curDaily.value) &&
+        Array.isArray(prevDaily.value)
+      ) {
+        setDailySpend({ current: curDaily.value, previous: prevDaily.value });
+      } else {
+        setDailySpend(null);
+      }
     } catch (err: any) {
       setError(err.response?.data?.error || 'Could not load this month. Check that the server is running, then try again.');
     } finally {
@@ -133,198 +151,186 @@ const Overview: React.FC = () => {
 
   useEffect(() => { load(); }, [load]);
 
-  // While a sync runs, check every 3 s and reload the month when it finishes.
-  useEffect(() => {
-    if (!syncing) return;
-    const t = setInterval(async () => {
-      const st = await transactionAPI.getSyncStatus().catch(() => null);
-      if (st && st.status !== 'SYNCING') {
-        setSyncing(false);
-        load();
-      }
-    }, 3000);
-    return () => clearInterval(t);
-  }, [syncing, load]);
+  useEffect(() => onSynced(() => load(true)), [load]);
 
-  const startSync = async () => {
-    try {
-      await transactionAPI.syncTransactions(false);
-      setSyncing(true);
-    } catch (err: any) {
-      if (err.response?.status === 409) setSyncing(true);
-      else setError(err.response?.data?.error || 'Could not start a sync. Try again in a minute.');
-    }
-  };
+  const startSync = () =>
+    syncNow().catch((err: any) =>
+      setError(err.response?.data?.error || 'Could not start a sync. Try again in a minute.')
+    );
 
-  const saved = summary.income - summary.expenses;
-  const start = parseMonth(month);
-  const daysInMonth = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+  const today = new Date().getDate();
+  const prevMonth = addMonths(month, -1);
+  const monthLabel = monthName(month, false);
+  const prevMonthLabel = monthName(prevMonth, false);
+  const daysInMonth = daysInMonthOf(month);
+  const daysInPrevMonth = daysInMonthOf(prevMonth);
+
+  const trendPoints = useMemo(() => {
+    if (!dailySpend || (dailySpend.current.length === 0 && dailySpend.previous.length === 0)) return null;
+    return buildSpendingTrend({
+      currentDays: dailySpend.current,
+      previousDays: dailySpend.previous,
+      daysInCurrent: daysInMonth,
+      daysInPrevious: daysInPrevMonth,
+      cutoffDay: isCurrent ? today : null,
+    });
+  }, [dailySpend, daysInMonth, daysInPrevMonth, isCurrent, today]);
+
+  const comparison = useMemo(
+    () =>
+      trendPoints
+        ? spendingComparison(
+            trendPoints,
+            Boolean(dailySpend && dailySpend.previous.length > 0),
+            isCurrent,
+            prevMonthLabel
+          )
+        : null,
+    [trendPoints, dailySpend, isCurrent, prevMonthLabel]
+  );
 
   const reflection = useMemo(
     () =>
       reflectOnMonth({
         isCurrentMonth: isCurrent,
-        monthLabel: monthName(month, false),
+        monthLabel,
+        previousMonthLabel: prevMonthLabel,
         nextMonthLabel: monthName(addMonths(month, 1), false),
         income: summary.income,
         spent: summary.expenses,
         lastMonthSaved: lastSaved,
-        overLines: budgets.map((b) => ({ category: b.category, over: b.spent - b.available, rollover: b.rollover })),
+        overLines: budgets.map((b) => ({ category: b.category, over: wholeDiff(b.spent, b.available), rollover: b.rollover })),
         hasBudgets: budgets.length > 0,
         savingsTarget: target,
       }),
-    [isCurrent, month, summary, lastSaved, budgets, target]
+    [isCurrent, month, monthLabel, prevMonthLabel, summary, lastSaved, budgets, target]
   );
 
+  const syncAction = sync?.connected ? (
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={startSync}
+      disabled={syncing}
+      aria-label="Sync now"
+      className="max-md:size-10 max-md:px-0"
+    >
+      <RefreshCw className={cn(syncing && 'animate-spin')} aria-hidden />
+      <span className="hidden md:inline">Sync now</span>
+    </Button>
+  ) : undefined;
+
+  const stepperHint = isCurrent ? (
+    `Day ${today} of ${daysInMonth}`
+  ) : closedAt ? (
+    <Link to={`/close/${month}`} className="inline-flex min-h-8 items-center font-medium text-primary underline-offset-4 hover:underline">
+      Closed, see the close
+    </Link>
+  ) : (
+    'Not closed yet'
+  );
+
+  // No bank and no account made by hand: every card would say $0, so say what to do instead.
+  if (!loading && !error && connected === false && netWorth?.accounts.length === 0) {
+    return (
+      <SidebarLayout title="Dashboard">
+        <EmptyState
+          className="sheet"
+          image={connectBankImage}
+          title="Connect your first bank"
+          description="Your transactions come in by themselves. Budgets and bills are worked out from them."
+        >
+          <Button asChild>
+            <Link to="/connections">Connect a bank</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link to="/connections">Add an account by hand</Link>
+          </Button>
+        </EmptyState>
+      </SidebarLayout>
+    );
+  }
+
+  // The balance row of that bank already carries the Reconnect link.
+  const reconnectInBalances = dailyAccounts(netWorth?.accounts ?? []).some((a) => a.needsLogin);
+  const lostBank = sync?.items?.find((item) => item.status === 'LOGIN_REQUIRED')?.institutionName;
+  const balances = <BalancesCard loading={loading} accounts={netWorth?.accounts ?? []} syncing={syncing} />;
+
   return (
-    <SidebarLayout title={monthName(month)} showTitle={false}>
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" aria-label="Previous month" onClick={() => setMonth(addMonths(month, -1))}>
-            <ChevronLeft />
-          </Button>
-          <div>
-            <h1 className="text-title font-semibold text-ink">{monthName(month)}</h1>
-            <p className="text-sm text-muted-foreground">
-              {isCurrent ? `Day ${new Date().getDate()} of ${daysInMonth}` : closedAt ? (
-                <Link to={`/close/${month}`} className="underline-offset-4 hover:text-ink hover:underline">Closed · see the close</Link>
-              ) : 'Not closed yet'}
-            </p>
-          </div>
-          <Button variant="ghost" size="icon" aria-label="Next month" disabled={isCurrent} onClick={() => setMonth(addMonths(month, 1))}>
-            <ChevronRight />
-          </Button>
+    <SidebarLayout title="Dashboard" actions={syncAction}>
+      {/* Balances are of today, whatever month is on view: on a phone they stand above the month. */}
+      {isPhone && (
+        <div className="mb-4 space-y-4 empty:hidden">
+          {balances}
+          {!loading && <ReviewLine total={review.total} />}
         </div>
+      )}
+      <div className="mb-4 flex flex-col gap-2 md:mb-6 md:flex-row md:items-center md:justify-between md:gap-4">
+        <MonthStepper
+          label={monthName(month)}
+          hint={stepperHint}
+          onPrevious={() => setMonth(addMonths(month, -1))}
+          onNext={() => setMonth(addMonths(month, 1))}
+          nextDisabled={isCurrent}
+        />
+
         {toClose && (
-          <Button asChild variant="outline" size="sm">
+          <Button asChild variant="outline" size="sm" className="self-center">
             <Link to={`/close/${toClose}`}>Close {monthName(toClose, false)}</Link>
           </Button>
         )}
-        {sync?.connected && (
-          <div className="flex items-center gap-3 text-sm text-muted-foreground">
-            <span aria-live="polite">{syncing || sync.status === 'SYNCING' ? 'Syncing your banks…' : sync.status === 'TOKEN_EXPIRED'
-              ? <Link to="/connections" className="text-terra underline underline-offset-4">A bank needs you to log in again</Link>
-              : since(sync.lastSyncAt)}</span>
-            <Button variant="outline" size="sm" onClick={startSync} disabled={syncing}>
-              <RefreshCw className={cn(syncing && 'animate-spin')} /> Sync now
-            </Button>
-          </div>
-        )}
       </div>
 
-      {error && (
-        <div role="alert" className="mb-6 flex items-center justify-between gap-4 rounded-md bg-terra-tint px-4 py-3 text-sm text-terra">
-          {error}
-          <Button variant="outline" size="sm" onClick={load}>Try again</Button>
+      {error && <ErrorBanner className="mb-4 md:mb-6" message={error} onAction={() => load()} />}
+
+      {sync?.status === 'TOKEN_EXPIRED' && !reconnectInBalances && (
+        <div
+          role="alert"
+          className="sheet mb-4 flex items-center justify-between gap-3 px-4 py-3 text-sm text-ink md:mb-6"
+        >
+          <div className="flex min-w-0 items-center gap-2.5 font-medium">
+            <AlertCircle className="size-5 shrink-0 text-negative" aria-hidden />
+            <span>{lostBank ?? 'A bank'} needs you to log in again</span>
+          </div>
+          <Button asChild variant="outline" size="sm" className="shrink-0 text-ink">
+            <Link to="/connections">Reconnect</Link>
+          </Button>
         </div>
       )}
 
       {connected === false && !loading && (
-        <p className="mb-6 rounded-md border border-rule bg-card px-4 py-3 text-sm">
-          No bank is connected yet. <Link to="/connections" className="font-medium underline underline-offset-4">Connect a bank</Link> to fill this ledger, or add a manual account there.
-        </p>
+        <div className="sheet mb-4 px-4 py-3.5 text-sm text-ink md:mb-6">
+          No bank is connected yet.{' '}
+          <Link to="/connections" className="font-medium text-primary underline-offset-4 hover:underline">
+            Connect a bank
+          </Link>{' '}
+          to fill your dashboard, or add a manual account there.
+        </div>
       )}
 
-      <section
-        aria-label={`${monthName(month)} ledger`}
-        className="sheet flex flex-col md:grid md:grid-cols-2"
-      >
-        <div className="contents md:block">
-        <div className="order-1 p-6 md:p-8">
-          {loading ? <Skeleton className="h-20" /> : (
-            <div className="grid grid-cols-3 gap-5">
-              <Figure label="Income" value={moneyWhole(summary.income)} />
-              <Figure label="Spent" value={moneyWhole(summary.expenses)} />
-              <Figure
-                label={saved >= 0 ? (isCurrent ? 'Saved so far' : 'Saved') : (isCurrent ? 'Net so far' : 'Net')}
-                value={saved >= 0 ? moneyWhole(saved) : `−${moneyWhole(-saved)}`}
-                tone={saved > 0 ? 'sage' : undefined}
-              />
-            </div>
-          )}
+      <div className="flex flex-col gap-4 md:gap-6 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-6">
+        <div className="contents lg:flex lg:flex-col lg:gap-6">
+          <SpendingCard
+            loading={loading}
+            isCurrent={isCurrent}
+            monthLabel={monthLabel}
+            prevMonthLabel={prevMonthLabel}
+            income={summary.income}
+            expenses={summary.expenses}
+            comparison={comparison}
+            trendPoints={trendPoints}
+            reflection={reflection}
+          />
+          <BudgetsCard loading={loading} budgets={budgets} month={month} isPhone={isPhone} />
         </div>
 
-        <div className="order-3 border-t border-rule p-6 md:p-8">
-          <h2 className="section-label mb-1">Plan for the month</h2>
-          {loading ? <Skeleton className="mt-3 h-40" /> : budgets.length === 0 ? (
-            <p className="mt-3 text-[15px] text-muted-foreground">
-              No budgets yet. <Link to="/budgets" className="font-medium text-ink underline underline-offset-4">Plan this month</Link> to see each line here.
-            </p>
-          ) : (
-            <ul>{budgets.map((b) => <PlanLine key={b.id} b={b} />)}</ul>
-          )}
-          {!loading && (
-            <p className="mt-6 rounded-md bg-paper px-5 py-4 text-[15px] leading-relaxed">{reflection}</p>
-          )}
+        <div className="contents lg:flex lg:flex-col lg:gap-6">
+          {!isPhone && balances}
+          {!isPhone && <ReviewCard loading={loading} rows={review.rows} total={review.total} />}
+          <ComingUpCard loading={loading} upcoming={upcoming} />
+          <NetWorthCard loading={loading} netWorth={netWorth} />
         </div>
-
-        </div>
-        <div className="contents md:block md:border-l md:border-rule">
-        <div className="order-2 border-t border-rule p-6 md:border-t-0 md:p-8">
-          <h2 className="section-label mb-3">
-            {review.total > 0 ? `To review · ${review.total} new` : 'To review'}
-          </h2>
-          {loading ? <Skeleton className="h-40" /> : review.total === 0 ? (
-            <p className="text-[15px] text-muted-foreground">Everything is reviewed. New transactions appear here after each sync.</p>
-          ) : (
-            <>
-              <ul>
-                {review.rows.map((t) => (
-                  <li key={t.id} className="grid grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-3 border-b border-muted py-2.5 text-sm">
-                    <span className="text-muted-foreground">{shortDate(t.date)}</span>
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-terra" />
-                      <span className="truncate">{t.merchantDisplay ?? t.merchantName ?? t.name}</span>
-                    </span>
-                    <span className={cn('text-right font-medium tabular-nums', t.amount < 0 && 'text-sage-ink')}>
-                      {t.amount < 0 ? `+${money(-t.amount)}` : money(t.amount)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <Button asChild className="mt-5">
-                <Link to="/transactions?review=1">Review {review.total} transaction{review.total === 1 ? '' : 's'}</Link>
-              </Button>
-            </>
-          )}
-        </div>
-
-        <div className="order-4 border-t border-rule p-6 md:p-8">
-          <h2 className="section-label mb-1">Coming up</h2>
-          {loading ? <Skeleton className="mt-3 h-24" /> : upcoming.length === 0 ? (
-            <p className="mt-3 text-[15px] text-muted-foreground">No repeating bills due in the next 30 days.</p>
-          ) : (
-            <ul>
-              {upcoming.map((s) => (
-                <li key={s.id} className="ledger-line grid grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-3 py-2.5 text-sm">
-                  <span className="text-muted-foreground">{shortDate(s.nextDate)}</span>
-                  <span className="truncate">{s.displayName}</span>
-                  <span className="text-right font-medium tabular-nums">{money(s.averageAmount)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {netWorth && (() => {
-            const history = realHistory(netWorth.points);
-            const change = historyChange(history);
-            if (history.length === 0) return null;
-            return (
-              <Link to="/net-worth" className="mt-6 flex items-baseline justify-between gap-4 rounded-md px-1 py-1 text-sm hover:bg-paper">
-                <span className="text-muted-foreground">Net worth</span>
-                <span className="tabular-nums">
-                  <span className="font-semibold">{moneyWhole(netWorth.current.netWorth)}</span>{' '}
-                  {change && (
-                    <span className={change.amount >= 0 ? 'text-sage-ink' : 'text-ink'}>
-                      {change.amount >= 0 ? '+' : '−'}{moneyWhole(Math.abs(change.amount))} since {shortDate(history[0].date)}
-                    </span>
-                  )}
-                </span>
-              </Link>
-            );
-          })()}
-        </div>
-        </div>
-      </section>
+      </div>
     </SidebarLayout>
   );
 };

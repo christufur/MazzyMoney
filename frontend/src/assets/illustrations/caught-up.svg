@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none">
+  <!-- Tidy closed clothbound ledger with checkmark seal, and a warm cup on a saucer beside it. -->
+
+  <!-- Soft ground shadow -->
+  <ellipse cx="122" cy="149" rx="90" ry="7.5" fill="#22252b" fill-opacity="0.07"/>
+
+  <!-- Closed hardcover ledger (left-center, grounded cleanly at y=146) -->
+  <g>
+    <!-- Neat rounded terracotta bookmark tab peeking out top-right -->
+    <rect x="102" y="24" width="16" height="14" rx="4" fill="#a34f2c" stroke="#22252b" stroke-width="2.5"/>
+
+    <!-- Paper page block visible on the right fore-edge -->
+    <rect x="46" y="40" width="96" height="106" rx="10" fill="#f6f4ef" stroke="#22252b" stroke-width="2.5"/>
+    <line x1="136.5" y1="50" x2="136.5" y2="136" stroke="#e4e0d6" stroke-width="2"/>
+    <line x1="133" y1="52" x2="133" y2="134" stroke="#e4e0d6" stroke-width="1.5"/>
+
+    <!-- Front clothbound sage cover -->
+    <rect x="38" y="34" width="94" height="112" rx="10" fill="#4f7a6a" stroke="#22252b" stroke-width="2.5"/>
+    <!-- Spine band -->
+    <path d="M48 35.25 L58 35.25 L58 144.75 L48 144.75 C42.5 144.75, 39.25 141.5, 39.25 136 L39.25 44 C39.25 38.5, 42.5 35.25, 48 35.25 Z" fill="#3d6355"/>
+    <line x1="58" y1="34" x2="58" y2="146" stroke="#22252b" stroke-width="2.5"/>
+    <!-- Quiet blind-embossed accountant's double rule below seal -->
+    <line x1="74" y1="122" x2="116" y2="122" stroke="#3d6355" stroke-width="2.5" stroke-linecap="round"/>
+    <line x1="74" y1="128.5" x2="116" y2="128.5" stroke="#3d6355" stroke-width="2.5" stroke-linecap="round"/>
+
+    <!-- Calm circular seal with crisp checkmark tick -->
+    <circle cx="95" cy="84" r="22" fill="#ffffff" stroke="#22252b" stroke-width="2.5"/>
+    <circle cx="95" cy="84" r="16" fill="#dfe8e2"/>
+    <path d="M86 84.5 L92.5 91 L105 77.5" stroke="#3d6355" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Warm teacup on a balanced saucer (right) -->
+  <g>
+    <!-- Clean stoneware D-handle -->
+    <path d="M196 105 L203 105 C210 105, 214 109.5, 214 116.5 C214 123.5, 210 128, 203 128 L195 128 L195 121.5 L202.5 121.5 C205.8 121.5, 207.8 119.5, 207.8 116.5 C207.8 113.5, 205.8 111.5, 202.5 111.5 L196 111.5 Z" fill="#f6f4ef" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+
+    <!-- Cup body -->
+    <path d="M155 94 L199 94 L196 128 C195 135, 189.5 140, 182.5 140 L171.5 140 C164.5 140, 159 135, 158 128 Z" fill="#ffffff" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Terracotta glaze stripe -->
+    <path d="M157 112 L197 112 L196.2 122 L157.8 122 Z" fill="#f0d9cd"/>
+    <line x1="157" y1="112" x2="197" y2="112" stroke="#a34f2c" stroke-width="2"/>
+    <line x1="157.8" y1="122" x2="196.2" y2="122" stroke="#a34f2c" stroke-width="1.5" stroke-opacity="0.5"/>
+    <!-- Subtle right-side shade (top-left light) -->
+    <path d="M185 95.5 L197.5 95.5 L194.5 128 C193.8 134, 189 138.5, 182.5 138.5 L180 138.5 Z" fill="#22252b" fill-opacity="0.06"/>
+
+    <!-- Balanced saucer -->
+    <path d="M146 140 L208 140 C204.5 145.5, 199 147.5, 192 147.5 L162 147.5 C155 147.5, 149.5 145.5, 146 140 Z" fill="#e4e0d6" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+
+    <!-- Gentle steam wisps -->
+    <path d="M170 84 C167 77, 173 71, 170 64" stroke="#c9c4b8" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M183 84 C180 76, 186 70, 183 62" stroke="#c9c4b8" stroke-width="2.5" stroke-linecap="round"/>
+  </g>
+</svg>

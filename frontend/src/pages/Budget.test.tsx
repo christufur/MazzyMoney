@@ -5,6 +5,8 @@ import { vi, beforeEach, describe, it, expect } from 'vitest';
 import BudgetPage from './Budgets';
 import { budgetAPI } from '../services/api';
 import type { Budget, BudgetMonthResponse } from '../services/api';
+import { rangeFor } from '@/lib/money';
+import { transactionsLink } from '@/lib/transactionsLink';
 
 // Radix's Checkbox measures itself with a ResizeObserver; jsdom has none.
 class ResizeObserverStub {
@@ -134,9 +136,9 @@ const payload = (overrides: Partial<BudgetMonthResponse> = {}): BudgetMonthRespo
   ...overrides,
 });
 
-const renderPage = () =>
+const renderPage = (address = '/budgets') =>
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[address]}>
       <BudgetPage />
     </MemoryRouter>
   );
@@ -209,7 +211,7 @@ describe('Budgets page', () => {
     expect(within(totals).getByTestId('budgeted-total')).toHaveTextContent('$400');
     expect(within(totals).getByText('Spent')).toBeInTheDocument();
     expect(within(totals).getByTestId('spent-total')).toHaveTextContent('$200');
-    expect(within(totals).getByText('Left')).toBeInTheDocument();
+    expect(within(totals).getByText('left')).toBeInTheDocument();
     expect(within(totals).getByTestId('remaining-total')).toHaveTextContent('$200');
 
     // One row, and its actions stay folded away until the row is opened.
@@ -273,8 +275,9 @@ describe('Budgets page', () => {
     renderPage();
 
     const totals = await screen.findByTestId('budget-totals');
-    expect(within(totals).getByTestId('remaining-total')).toHaveTextContent('−$50');
-    expect(within(totals).getByTestId('remaining-total')).toHaveClass('text-terra');
+    expect(within(totals).getByTestId('remaining-total')).toHaveTextContent('$50');
+    expect(within(totals).getByTestId('remaining-total')).toHaveClass('text-negative');
+    expect(within(totals).getByText('over')).toBeInTheDocument();
 
     // The row says how far past it is, and the footnote says what happens next.
     expect(screen.getByText('$50 over')).toBeInTheDocument();
@@ -466,7 +469,7 @@ describe('Budgets page', () => {
     expect(within(confirm).getByText(/Groceries/)).toBeInTheDocument();
     expect(deleteBudget).not.toHaveBeenCalled();
 
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete budget' }));
 
     await waitFor(() => expect(deleteBudget).toHaveBeenCalledWith('budget-1'));
   });
@@ -513,16 +516,15 @@ describe('Budgets page', () => {
     renderPage();
 
     expect(
-      await screen.findByText(
-        new RegExp(
-          `^No budgets in ${new Date(`${currentMonth}-01T00:00:00Z`).toLocaleDateString('en-US', {
-            timeZone: 'UTC',
-            month: 'long',
-            year: 'numeric',
-          })} — a budget is a monthly amount for one category`
-        )
-      )
+      await screen.findByRole('heading', {
+        name: `No budgets in ${new Date(`${currentMonth}-01T00:00:00Z`).toLocaleDateString('en-US', {
+          timeZone: 'UTC',
+          month: 'long',
+          year: 'numeric',
+        })}`,
+      })
     ).toBeInTheDocument();
+    expect(screen.getByText(/^A budget is a monthly amount for one category/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Plan a budget' })).toBeInTheDocument();
     // The same two ways in from an empty ledger: the header row and one beside the sentence.
     expect(screen.getAllByRole('button', { name: 'Suggest budgets' })).toHaveLength(2);
@@ -538,6 +540,95 @@ describe('Budgets page', () => {
     expect(heading.className).not.toContain('text-title');
     // Only the layout's own title is title-size.
     expect(document.querySelectorAll('.text-title')).toHaveLength(1);
+  });
+
+  it('orders budgets with over-budget items first, then highest percent used', async () => {
+    getBudgets.mockResolvedValue(
+      payload({
+        budgets: [
+          budget({ id: 'low', name: 'Healthcare', category: 'Healthcare', spent: 40, available: 400, remaining: 360 }),
+          budget({ id: 'high', name: 'Bills', category: 'Bills & Utilities', spent: 190, available: 200, remaining: 10 }),
+          budget({ id: 'over', name: 'Dining', category: 'Food & Dining', spent: 256, available: 220, remaining: -36 }),
+        ],
+        totals: { budgeted: 820, spent: 486, available: 820, remaining: 334 },
+      })
+    );
+
+    renderPage();
+
+    await screen.findByTestId('budget-card-over');
+    const items = screen.getAllByRole('listitem');
+    expect(items.map((el) => el.getAttribute('data-testid'))).toEqual([
+      'budget-card-over',
+      'budget-card-high',
+      'budget-card-low',
+    ]);
+  });
+
+  it('explains rollover money in the summary when available differs from budgeted', async () => {
+    getBudgets.mockResolvedValueOnce(
+      payload({
+        budgets: [budget({ rollover: true, rolloverIn: 890, available: 1290, remaining: 1090 })],
+        totals: { budgeted: 400, spent: 200, available: 1290, remaining: 1090 },
+      })
+    );
+
+    const { unmount } = renderPage();
+    expect(await screen.findByTestId('rollover-total')).toHaveTextContent('+$890');
+    // 400 + 890 - 200: the figures under it add up to the large one.
+    expect(screen.getByTestId('remaining-total')).toHaveTextContent('$1,090');
+    unmount();
+
+    getBudgets.mockResolvedValueOnce(
+      payload({
+        budgets: [budget({ rollover: true, rolloverIn: -40, available: 360, remaining: 160 })],
+        totals: { budgeted: 400, spent: 200, available: 360, remaining: 160 },
+      })
+    );
+
+    renderPage();
+    expect(await screen.findByTestId('rollover-total')).toHaveTextContent('−$40');
+    expect(screen.getByText('Overspent before')).toBeInTheDocument();
+  });
+
+  it('uses "budgets" wording in the closing summary sentence', async () => {
+    getBudgets.mockResolvedValue(
+      payload({
+        budgets: [
+          budget({ id: 'over-1', name: 'Dining', category: 'Food & Dining', spent: 260, available: 220, remaining: -40 }),
+          budget({ id: 'over-2', name: 'Shopping', category: 'Shopping', spent: 310, available: 300, remaining: -10 }),
+        ],
+        totals: { budgeted: 520, spent: 570, available: 520, remaining: -50 },
+      })
+    );
+
+    renderPage();
+
+    expect(
+      await screen.findByText(/2 budgets went past the amount in .+\. What is over comes out of next month when a budget rolls over\./)
+    ).toBeInTheDocument();
+  });
+
+  it('opens the month and the budget named in the address, so Back returns to them', async () => {
+    renderPage('/budgets?month=2026-01&open=budget-1');
+
+    expect(await screen.findByText('January 2026')).toBeInTheDocument();
+    expect(await screen.findByTestId('budget-row-budget-1')).toHaveAttribute('aria-expanded', 'true');
+    expect(budgetAPI.getBudgets).toHaveBeenCalledWith('2026-01');
+  });
+
+  it('links an expanded budget to its transactions for the month on view', async () => {
+    renderPage();
+
+    await screen.findByTestId('budget-row-budget-1');
+    expandRow();
+
+    const { dateFrom, dateTo } = rangeFor(currentMonth);
+    const link = await screen.findByRole('link', { name: 'See transactions' });
+    expect(link).toHaveAttribute(
+      'href',
+      transactionsLink({ category: 'Food & Dining', from: dateFrom, to: dateTo })
+    );
   });
 
   describe('suggestions', () => {

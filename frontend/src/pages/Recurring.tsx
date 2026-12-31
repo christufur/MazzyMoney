@@ -1,12 +1,25 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { MoreHorizontal, RefreshCw, Repeat } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import SidebarLayout from '../components/layout/SidebarLayout';
 import { recurringAPI } from '../services/api';
 import type { RecurringResponse, RecurringSeries, RecurringStatus } from '../services/api';
+import billsArt from '@/assets/illustrations/bills.svg';
+import { EmptyState } from '@/components/shared/EmptyState';
+import { ErrorBanner } from '@/components/shared/ErrorBanner';
+import { Hint } from '@/components/shared/Hint';
+import { LogoBadge } from '@/components/shared/LogoBadge';
+import { usePhoneLayout } from '@/components/transactions/usePhoneLayout';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
-import { money } from '@/lib/money';
+import { money, moneyWhole } from '@/lib/money';
 
 /** The labels the detector's intervals map to on the page. */
 const FREQUENCY_LABELS: Record<number, string> = {
@@ -38,6 +51,16 @@ const startOfToday = () => {
 /** The charge was due and never arrived: the row states that instead of a date. */
 const overdueLabel = (row: RecurringSeries) => `Expected ${shortDate(row.nextDate)}, not seen yet`;
 
+/** Relative timing for an upcoming bill ("today", "tomorrow", "in 5 days"). */
+const relativeTiming = (row: RecurringSeries, today: number) => {
+  const date = new Date(row.nextDate);
+  if (Number.isNaN(date.getTime())) return '';
+  const nextUtcDay = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+  const days = Math.round((nextUtcDay - today) / MS_PER_DAY);
+  if (days <= 0) return 'today';
+  return days === 1 ? 'tomorrow' : `in ${days} days`;
+};
+
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** A price change stays on the page for this long, then the row reads like any other. */
@@ -51,7 +74,7 @@ interface PriceChangeNote {
   since: string;
 }
 
-/** "Up from $11.99 since Oct 8" — or Down, in sage. Null when there is nothing to say. */
+/** "Up from $11.99 since Oct 8" or Down, in positive. Null when there is nothing to say. */
 const priceChangeNote = (row: RecurringSeries, today: number): PriceChangeNote | null => {
   const { previousAmount, amountChangedAt, averageAmount } = row;
   if (previousAmount == null || !amountChangedAt) return null;
@@ -68,72 +91,173 @@ const priceChangeNote = (row: RecurringSeries, today: number): PriceChangeNote |
   };
 };
 
-/** Phone stacks name over the facts; from md the columns line up under the header. */
 // Fixed last column: the header's empty cell must be as wide as the rows' Ignore button.
-const ROW_GRID = 'md:grid-cols-[minmax(0,1fr)_7rem_6rem_6rem_10rem_5rem]';
+const ROW_GRID =
+  'md:grid-cols-[minmax(0,1fr)_4.75rem_6rem_5.5rem_3.5rem] lg:grid-cols-[minmax(0,1fr)_8rem_8rem_10rem_5rem]';
 
 interface SeriesRowProps {
   row: RecurringSeries;
   ignored: boolean;
   overdue: boolean;
   busy: boolean;
+  phone: boolean;
   onToggle: (row: RecurringSeries) => void;
   /** Today's UTC midnight, the line an old price change falls behind. */
   today: number;
 }
 
-const SeriesRow: React.FC<SeriesRowProps> = ({ row, ignored, overdue, busy, onToggle, today }) => {
-  const when = overdue ? overdueLabel(row) : shortDate(row.nextDate);
+const SeriesRow: React.FC<SeriesRowProps> = ({
+  row,
+  ignored,
+  overdue,
+  busy,
+  phone,
+  onToggle,
+  today,
+}) => {
+  const dateText = shortDate(row.nextDate);
+  const timing = relativeTiming(row, today);
+  const cadence = frequencyLabel(row.intervalDays);
   const priceChange = priceChangeNote(row, today);
+  const differsFromMonthly = Math.abs(row.monthlyEquivalent - row.averageAmount) >= 0.01;
+
+  if (phone) {
+    const meta = ignored
+      ? `${dateText} · ${cadence.toLowerCase()}`
+      : overdue
+        ? `${cadence.toLowerCase()} · ${overdueLabel(row)}`
+        : `${dateText} · ${cadence.toLowerCase()}${timing ? ` · ${timing}` : ''}`;
+
+    return (
+      <li
+        data-testid={`recurring-row-${row.id}`}
+        className={cn(
+          'row-line flex min-h-[60px] items-center gap-2.5 py-3 last:border-b-0',
+          ignored && 'text-muted-foreground'
+        )}
+      >
+        <LogoBadge kind="merchant" name={row.displayName} icon={Repeat} hue="slate" />
+        <div className="min-w-0 flex-1">
+          <span
+            className={cn(
+              'line-clamp-2 text-base font-medium',
+              ignored ? 'text-muted-foreground' : 'text-ink'
+            )}
+          >
+            {row.displayName}
+          </span>
+          {priceChange && (
+            <span data-testid={`price-change-${row.id}`} className="mt-0.5 block text-xs text-muted-foreground">
+              <span className={cn(!ignored && (priceChange.up ? 'text-ink' : 'text-positive-ink'))}>
+                {priceChange.up ? 'Up' : 'Down'}
+              </span>{' '}
+              from <span className="tabular-nums">{priceChange.from}</span> since {priceChange.since}
+            </span>
+          )}
+          <span className="mt-0.5 block text-xs text-muted-foreground">{meta}</span>
+        </div>
+        <div className="flex shrink-0 items-center">
+          <div className="text-right">
+            <span
+              className={cn(
+                'block whitespace-nowrap text-base font-medium tabular-nums',
+                ignored ? 'text-muted-foreground' : 'text-ink'
+              )}
+            >
+              {money(row.averageAmount)}
+            </span>
+            {differsFromMonthly && (
+              <span className="block whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+                ≈ {money(row.monthlyEquivalent)}/mo
+              </span>
+            )}
+          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                disabled={busy}
+                aria-label={`More actions for ${row.displayName}`}
+                className="-mr-3 text-muted-foreground"
+              >
+                <MoreHorizontal className="size-4" aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => onToggle(row)} disabled={busy}>
+                {busy ? 'Saving…' : ignored ? 'Restore' : 'Ignore'}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </li>
+    );
+  }
 
   return (
     <li
       data-testid={`recurring-row-${row.id}`}
       className={cn(
-        'ledger-line grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3 last:border-b-0 md:gap-x-4',
+        'row-line grid items-center gap-x-2.5 py-3 last:border-b-0 lg:gap-x-4',
         ROW_GRID,
         ignored && 'text-muted-foreground'
       )}
     >
-      <span className="min-w-0">
-        <span className={cn('block truncate text-[15px]', ignored ? 'text-muted-foreground' : 'text-ink')}>
-          {row.displayName}
-        </span>
-        {priceChange && (
-          <span data-testid={`price-change-${row.id}`} className="mt-0.5 block text-xs text-muted-foreground">
-            <span className={cn(!ignored && (priceChange.up ? 'text-ink' : 'text-sage-ink'))}>
-              {priceChange.up ? 'Up' : 'Down'}
-            </span>{' '}
-            from <span className="tabular-nums">{priceChange.from}</span> since {priceChange.since}
+      <span className="flex min-w-0 items-center gap-3">
+        <LogoBadge kind="merchant" name={row.displayName} icon={Repeat} hue="slate" />
+        <span className="min-w-0 flex-1">
+          <span
+            className={cn(
+              'block truncate text-base font-medium',
+              ignored ? 'text-muted-foreground' : 'text-ink'
+            )}
+          >
+            {row.displayName}
           </span>
-        )}
-        <span className="mt-0.5 block text-xs md:hidden">
-          {frequencyLabel(row.intervalDays)} · ≈ {money(row.monthlyEquivalent)} a month ·{' '}
-          <span className={cn(overdue && 'text-muted-foreground')}>{when}</span>
+          {priceChange && (
+            <span data-testid={`price-change-${row.id}`} className="mt-0.5 block text-xs text-muted-foreground">
+              <span className={cn(!ignored && (priceChange.up ? 'text-ink' : 'text-positive-ink'))}>
+                {priceChange.up ? 'Up' : 'Down'}
+              </span>{' '}
+              from <span className="tabular-nums">{priceChange.from}</span> since {priceChange.since}
+            </span>
+          )}
         </span>
       </span>
-      <span className="hidden text-sm md:block">{frequencyLabel(row.intervalDays)}</span>
-      <span
-        className={cn('hidden text-right text-sm tabular-nums md:block', ignored ? 'text-muted-foreground' : 'text-ink')}
-      >
-        {money(row.averageAmount)}
-      </span>
-      <span className="hidden text-right text-sm tabular-nums md:block">≈ {money(row.monthlyEquivalent)}</span>
+      <span className="text-sm text-muted-foreground">{cadence}</span>
       <span
         className={cn(
-          'hidden text-right text-sm md:block',
-          overdue ? 'text-muted-foreground' : ignored ? 'text-muted-foreground' : 'text-ink'
+          'whitespace-nowrap text-right text-sm font-medium tabular-nums',
+          ignored ? 'text-muted-foreground' : 'text-ink'
         )}
       >
-        {when}
+        {money(row.averageAmount)}
+        {differsFromMonthly && (
+          <span className="block text-xs font-normal text-muted-foreground">
+            ≈ {money(row.monthlyEquivalent)}/mo
+          </span>
+        )}
       </span>
-      <span className="col-start-2 row-start-1 md:col-auto md:row-auto">
+      <span className="text-right text-sm">
+        {ignored ? (
+          <span className="text-muted-foreground">{dateText}</span>
+        ) : overdue ? (
+          <span className="text-muted-foreground">{overdueLabel(row)}</span>
+        ) : (
+          <>
+            <span className="block text-ink">{dateText}</span>
+            {timing && <span className="block text-xs text-muted-foreground">{timing}</span>}
+          </>
+        )}
+      </span>
+      <span className="justify-self-end">
         <Button
           variant="ghost"
           size="sm"
           onClick={() => onToggle(row)}
           disabled={busy}
-          className={cn('-mr-2 shrink-0 text-ink md:justify-self-end', !ignored && 'text-muted-foreground')}
+          className={cn('-mr-2 shrink-0 text-ink', !ignored && 'text-muted-foreground')}
         >
           {busy ? 'Saving…' : ignored ? 'Restore' : 'Ignore'}
         </Button>
@@ -143,6 +267,7 @@ const SeriesRow: React.FC<SeriesRowProps> = ({ row, ignored, overdue, busy, onTo
 };
 
 const RecurringPage: React.FC = () => {
+  const phone = usePhoneLayout();
   const [data, setData] = useState<RecurringResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -187,7 +312,7 @@ const RecurringPage: React.FC = () => {
       setError(null);
       const response = await recurringAPI.setStatus(row.id, nextStatus);
 
-      // Update in place so the total and the next-30-days list stay in step with the rows.
+      // Update in place so the totals and sorted list stay in step with the rows.
       setData((current) => {
         if (!current) return current;
         const series = current.series.map((item) =>
@@ -212,22 +337,24 @@ const RecurringPage: React.FC = () => {
 
   const today = useMemo(startOfToday, []);
 
-  const { activeSeries, ignoredSeries, overdueIds, upcoming } = useMemo(() => {
+  const { activeSeries, ignoredSeries, overdueIds, dueNext30 } = useMemo(() => {
     const rows = data?.series ?? [];
-    const active = rows.filter((row) => row.status === 'ACTIVE');
+    // Sorted by next date ascending: overdue bills have past dates and stay at the top.
+    const active = rows
+      .filter((row) => row.status === 'ACTIVE')
+      .slice()
+      .sort((a, b) => new Date(a.nextDate).getTime() - new Date(b.nextDate).getTime());
     const cutoff = Date.now() + 30 * MS_PER_DAY;
     const overdue = new Set(
       active.filter((row) => new Date(row.nextDate).getTime() < today).map((row) => row.id)
     );
+    const upcoming = active.filter((row) => new Date(row.nextDate).getTime() <= cutoff);
 
     return {
       activeSeries: active,
       ignoredSeries: rows.filter((row) => row.status === 'IGNORED'),
       overdueIds: overdue,
-      // Expected means due already or due within 30 days; an overdue one stays at the top.
-      upcoming: active
-        .filter((row) => new Date(row.nextDate).getTime() <= cutoff)
-        .sort((a, b) => new Date(a.nextDate).getTime() - new Date(b.nextDate).getTime()),
+      dueNext30: upcoming.reduce((sum, row) => sum + row.averageAmount, 0),
     };
   }, [data?.series, today]);
 
@@ -235,153 +362,164 @@ const RecurringPage: React.FC = () => {
   const notSeenCount = overdueIds.size;
   const hasSeries = (data?.series.length ?? 0) > 0;
 
-  const summary =
-    notSeenCount > 0
-      ? `About ${money(monthlyTotal)} a month, including ${count(notSeenCount, 'charge')} not seen yet this cycle`
-      : `About ${money(monthlyTotal)} a month in repeating charges`;
+  const refreshButton = (
+    <Hint label="Refresh recurring bills">
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={handleRefresh}
+        disabled={refreshing}
+        aria-label="Refresh recurring bills"
+        className="size-11 p-0 md:h-9 md:w-auto md:px-3"
+      >
+        <RefreshCw className={cn('size-4', refreshing && 'animate-spin')} aria-hidden />
+        <span className="sr-only md:not-sr-only">Refresh</span>
+      </Button>
+    </Hint>
+  );
 
   return (
-    <SidebarLayout title="Recurring">
+    <SidebarLayout title="Recurring" actions={refreshButton}>
       {error && (
-        <div
-          role="alert"
-          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-md bg-terra-tint px-4 py-3 text-sm text-terra"
-        >
-          <span>{error}</span>
-          <Button variant="outline" size="sm" onClick={load}>
-            Try again
-          </Button>
-        </div>
+        <ErrorBanner className="mb-4 md:mb-6" message={error} onAction={load} />
       )}
 
-      <section aria-label="Recurring charges" className="sheet">
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 p-6 md:p-8">
-          <div>
+      {!loading && data && !hasSeries ? (
+        <EmptyState
+          className="sheet"
+          image={billsArt}
+          title="No repeating bills yet"
+          description="A bill or subscription shows up here after about three charges from the same place."
+        >
+          <Button asChild>
+            <Link to="/transactions">See transactions</Link>
+          </Button>
+        </EmptyState>
+      ) : (loading || data) && (
+        <div className="space-y-4 md:space-y-6">
+          <section aria-label="Recurring charges" className="sheet p-4 md:p-6">
             {loading && !data ? (
-              <Skeleton className="h-8 w-80" />
+              <div className="grid grid-cols-2 gap-4">
+                {[0, 1].map((key) => (
+                  <div key={key} className="space-y-2">
+                    <Skeleton className="h-8 w-28" />
+                    <Skeleton className="h-4 w-24" />
+                  </div>
+                ))}
+              </div>
             ) : (
               <>
-                <p className="text-figure font-semibold text-ink">{summary}</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  From {count(activeSeries.length, 'active series', 'active series')}
-                  {ignoredSeries.length > 0 && ` · ${ignoredSeries.length} ignored`}
-                </p>
+                <div className="grid grid-cols-2 gap-4 md:max-w-xl">
+                  <p>
+                    <span className="block text-ink">
+                      <span className="text-figure font-semibold tabular-nums">{moneyWhole(monthlyTotal)}</span>{' '}
+                      <span className="whitespace-nowrap text-sm">a month</span>
+                    </span>{' '}
+                    <span className="block text-sm text-muted-foreground">
+                      {count(activeSeries.length, 'active bill')}
+                      {ignoredSeries.length > 0 && ` · ${ignoredSeries.length} ignored`}
+                    </span>
+                  </p>
+                  <p>
+                    <span className="block text-ink">
+                      <span className="text-figure font-semibold tabular-nums">{moneyWhole(dueNext30)}</span>{' '}
+                      <span className="text-sm">due</span>
+                    </span>{' '}
+                    <span className="block text-sm text-muted-foreground">in the next 30 days</span>
+                  </p>
+                </div>
+                {notSeenCount > 0 && (
+                  <p className="mt-3 border-t border-rule pt-3 text-sm text-muted-foreground">
+                    {count(notSeenCount, 'charge')} {notSeenCount === 1 ? 'is' : 'are'} not seen yet this cycle.
+                  </p>
+                )}
               </>
             )}
-          </div>
-          <Button variant="outline" onClick={handleRefresh} disabled={refreshing}>
-            <RefreshCw className={cn(refreshing && 'animate-spin')} />
-            Refresh
-          </Button>
-        </div>
+          </section>
 
-        <section aria-label="Next 30 days" className="border-t border-rule p-6 md:p-8">
-          <h2 className="section-label">Next 30 days</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Bills the detector expects to see soon.</p>
-          {loading ? (
-            <div className="mt-3">
-              <Skeleton className="h-4 w-40" />
-              <Skeleton className="mt-3 h-4 w-56" />
-              <Skeleton className="mt-3 h-4 w-48" />
-            </div>
-          ) : upcoming.length === 0 ? (
-            <p className="mt-3 text-[15px] text-muted-foreground">No bills expected in the next 30 days.</p>
-          ) : (
-            <ul className="mt-1">
-              {upcoming.map((row) => {
-                const overdue = overdueIds.has(row.id);
-                return (
-                  <li
-                    key={row.id}
-                    data-testid={`upcoming-row-${row.id}`}
-                    className="ledger-line grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-2.5 text-sm last:border-b-0"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-ink">{row.displayName}</span>
-                      <span className="block text-xs text-muted-foreground">
-                        {overdue ? overdueLabel(row) : shortDate(row.nextDate)}
-                      </span>
-                    </span>
-                    <span className="text-right font-medium tabular-nums">{money(row.averageAmount)}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-
-        <section aria-label="All recurring charges" className="border-t border-rule p-6 md:p-8">
-          <h2 className="section-label">All recurring</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Found from your transactions. Ignore one to keep it out of the monthly total.
-          </p>
-
-          {loading ? (
-            <div className="mt-3">
-              <Skeleton className="h-4 w-52" />
-              <Skeleton className="mt-3 h-4 w-44" />
-              <Skeleton className="mt-3 h-4 w-48" />
-            </div>
-          ) : !hasSeries ? (
-            <p className="mt-3 text-[15px] text-muted-foreground">
-              No recurring charges found yet. They appear after a few months of transactions.
+          <section aria-label="Recurring bills" className="sheet p-4 md:p-6">
+            <h2 className="section-label">Recurring bills</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Found from your transactions. Ignore one to keep it out of the monthly total.
             </p>
-          ) : (
-            <>
-              <div
-                aria-hidden
-                className={cn(
-                  'section-label mt-4 hidden border-b border-rule pb-2 md:grid md:gap-x-4',
-                  ROW_GRID
-                )}
-              >
-                <span>Name</span>
-                <span>Repeats</span>
-                <span className="text-right">Amount</span>
-                <span className="text-right">A month</span>
-                <span className="text-right">Next</span>
-                <span />
+
+            {loading ? (
+              <div className="mt-4 space-y-3">
+                {Array.from({ length: 4 }, (_, index) => (
+                  <div key={index} className="flex items-center gap-3">
+                    <Skeleton className="size-10 rounded-full md:size-9" />
+                    <div className="flex-1 space-y-1.5">
+                      <Skeleton className="h-4 w-40" />
+                      <Skeleton className="h-3.5 w-28" />
+                    </div>
+                    <Skeleton className="h-4 w-16" />
+                  </div>
+                ))}
               </div>
-              <ul>
-                {activeSeries.map((row) => (
+            ) : activeSeries.length === 0 ? (
+              <p className="mt-3 text-base text-muted-foreground">
+                All detected charges are ignored. Restore one below to include it again.
+              </p>
+            ) : (
+              <>
+                {!phone && (
+                  <div
+                    aria-hidden
+                    className={cn(
+                      'col-label mt-4 hidden border-b border-rule pb-2 md:grid md:gap-x-2.5 lg:gap-x-4',
+                      ROW_GRID
+                    )}
+                  >
+                    <span>Bill</span>
+                    <span>Repeats</span>
+                    <span className="text-right">Amount</span>
+                    <span className="text-right">Next</span>
+                    <span />
+                  </div>
+                )}
+                <ul className="mt-1 md:mt-0">
+                  {activeSeries.map((row) => (
+                    <SeriesRow
+                      key={row.id}
+                      row={row}
+                      ignored={false}
+                      overdue={overdueIds.has(row.id)}
+                      busy={savingId === row.id}
+                      phone={phone}
+                      onToggle={handleToggle}
+                      today={today}
+                    />
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+
+          {!loading && ignoredSeries.length > 0 && (
+            <section
+              aria-label={`Ignored (${ignoredSeries.length})`}
+              className="sheet p-4 md:p-6"
+            >
+              <h2 className="section-label">Ignored ({ignoredSeries.length})</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Left out of the monthly total.</p>
+              <ul className="mt-2">
+                {ignoredSeries.map((row) => (
                   <SeriesRow
                     key={row.id}
                     row={row}
-                    ignored={false}
-                    overdue={overdueIds.has(row.id)}
+                    ignored
+                    overdue={false}
                     busy={savingId === row.id}
+                    phone={phone}
                     onToggle={handleToggle}
                     today={today}
                   />
                 ))}
               </ul>
-            </>
+            </section>
           )}
-        </section>
-
-        {!loading && ignoredSeries.length > 0 && (
-          <section
-            aria-label={`Ignored (${ignoredSeries.length})`}
-            className="border-t border-rule p-6 md:p-8"
-          >
-            <h2 className="section-label">Ignored ({ignoredSeries.length})</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Left out of the monthly total.</p>
-            <ul className="mt-1">
-              {ignoredSeries.map((row) => (
-                <SeriesRow
-                  key={row.id}
-                  row={row}
-                  ignored
-                  overdue={false}
-                  busy={savingId === row.id}
-                  onToggle={handleToggle}
-                  today={today}
-                />
-              ))}
-            </ul>
-          </section>
-        )}
-      </section>
+        </div>
+      )}
     </SidebarLayout>
   );
 };
