@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none">
+  <!-- Paper report page with paired bars and rising trend line, and a faceted wooden pencil resting beside it. -->
+
+  <!-- Soft ground shadow -->
+  <ellipse cx="122" cy="151" rx="86" ry="7.5" fill="#22252b" fill-opacity="0.07"/>
+
+  <!-- Back paper sheet (tucked neatly at gentle angle) -->
+  <g transform="translate(108 90) rotate(3.5)">
+    <rect x="-58" y="-59" width="116" height="118" rx="12" fill="#f6f4ef" stroke="#c9c4b8" stroke-width="2.5"/>
+  </g>
+
+  <!-- Front report sheet -->
+  <g>
+    <rect x="38" y="28" width="122" height="120" rx="12" fill="#ffffff" stroke="#22252b" stroke-width="2.5"/>
+
+    <!-- Header pills -->
+    <rect x="52" y="42" width="46" height="7" rx="3.5" fill="#c9c4b8"/>
+    <rect x="112" y="42" width="34" height="7" rx="3.5" fill="#dfe8e2"/>
+
+    <!-- Chart horizontal rules -->
+    <line x1="52" y1="68" x2="146" y2="68" stroke="#e4e0d6" stroke-width="1.5"/>
+    <line x1="52" y1="90" x2="146" y2="90" stroke="#e4e0d6" stroke-width="1.5"/>
+    <line x1="52" y1="112" x2="146" y2="112" stroke="#e4e0d6" stroke-width="2"/>
+
+    <!-- Three balanced paired month columns (sage income + ink spending) -->
+    <rect x="56" y="88" width="10" height="24" rx="3" fill="#4f7a6a"/>
+    <rect x="69" y="96" width="10" height="16" rx="3" fill="#22252b"/>
+
+    <rect x="88" y="76" width="10" height="36" rx="3" fill="#4f7a6a"/>
+    <rect x="101" y="88" width="10" height="24" rx="3" fill="#22252b"/>
+
+    <rect x="120" y="66" width="10" height="46" rx="3" fill="#4f7a6a"/>
+    <rect x="133" y="82" width="10" height="30" rx="3" fill="#22252b"/>
+
+    <!-- Clean rising trend line above bars -->
+    <path d="M67 80 L99 67 L131 56" stroke="#a34f2c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="67" cy="80" r="3.5" fill="#ffffff" stroke="#a34f2c" stroke-width="2"/>
+    <circle cx="99" cy="67" r="3.5" fill="#ffffff" stroke="#a34f2c" stroke-width="2"/>
+    <circle cx="131" cy="56" r="3.5" fill="#a34f2c"/>
+
+    <!-- Bottom summary rows -->
+    <rect x="52" y="124" width="38" height="5" rx="2.5" fill="#c9c4b8"/>
+    <rect x="52" y="133" width="26" height="5" rx="2.5" fill="#e4e0d6"/>
+    <rect x="114" y="124" width="32" height="7" rx="3.5" fill="#22252b"/>
+  </g>
+
+  <!-- Faceted wooden pencil resting cleanly beside the sheet -->
+  <ellipse cx="176" cy="149" rx="15" ry="3.5" fill="#22252b" fill-opacity="0.08"/>
+  <g transform="translate(186 102) rotate(20)">
+    <!-- Soft eraser -->
+    <rect x="-8" y="-48" width="16" height="12" rx="5" fill="#f0d9cd" stroke="#22252b" stroke-width="2.5"/>
+    <!-- Metal ferrule -->
+    <rect x="-8" y="-39" width="16" height="10" fill="#c9c4b8" stroke="#22252b" stroke-width="2.5"/>
+    <line x1="-6.5" y1="-34" x2="6.5" y2="-34" stroke="#e4e0d6" stroke-width="2"/>
+    <!-- Terracotta barrel with light-left / shade-right facets -->
+    <rect x="-8" y="-29" width="16" height="56" fill="#a34f2c" stroke="#22252b" stroke-width="2.5"/>
+    <rect x="-6.5" y="-27.5" width="4.5" height="53" fill="#f0d9cd" fill-opacity="0.28"/>
+    <rect x="2" y="-27.5" width="4.5" height="53" fill="#22252b" fill-opacity="0.14"/>
+    <!-- Sharpened wood cone -->
+    <path d="M-8 27 L0 47 L8 27 Z" fill="#f6f4ef" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Graphite tip -->
+    <path d="M-3 39.5 L0 47 L3 39.5 Z" fill="#22252b"/>
+  </g>
+</svg>

@@ -38,6 +38,7 @@ accountsRouter.get('/', async (c) => {
       prisma.account.findMany({
         where: { userId, isActive: true },
         orderBy: { createdAt: 'asc' },
+        include: { plaidItem: { select: { institutionName: true, lastSyncAt: true, status: true } } },
       }),
       prisma.plaidItem.findMany({
         where: { userId },
@@ -380,6 +381,10 @@ function formatAccountForFrontend(account: any) {
     mask: account.mask,
     isManual: Boolean(account.isManual),
     isLiability: Boolean(account.isLiability),
+    // Manual accounts have no Item, so these are null, false, null.
+    lastSyncAt: account.plaidItem?.lastSyncAt?.toISOString() ?? null,
+    needsLogin: account.plaidItem?.status === 'LOGIN_REQUIRED',
+    institutionName: account.plaidItem?.institutionName ?? null,
   };
 }
 

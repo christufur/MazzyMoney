@@ -202,7 +202,13 @@ describe('GET /api/networth', () => {
       type: 'depository',
       isManual: false,
       isLiability: false,
+      mask: null,
+      institutionName: null,
       balance: 1500,
+      availableBalance: null,
+      creditLimit: null,
+      lastSyncAt: null,
+      needsLogin: false,
     });
     expect(response.body.accounts).toContainEqual({
       id: savings.id,
@@ -210,7 +216,13 @@ describe('GET /api/networth', () => {
       type: 'savings',
       isManual: false,
       isLiability: false,
+      mask: null,
+      institutionName: null,
       balance: 2500,
+      availableBalance: null,
+      creditLimit: null,
+      lastSyncAt: null,
+      needsLogin: false,
     });
     // The card's stored balance stays positive; it only counts negative in the totals.
     expect(response.body.accounts).toContainEqual({
@@ -219,7 +231,13 @@ describe('GET /api/networth', () => {
       type: 'credit',
       isManual: false,
       isLiability: true,
+      mask: null,
+      institutionName: null,
       balance: 400,
+      availableBalance: null,
+      creditLimit: null,
+      lastSyncAt: null,
+      needsLogin: false,
     });
     expect(anyPlaidCall).not.toHaveBeenCalled();
   });
@@ -401,7 +419,13 @@ describe('GET /api/networth', () => {
         type: 'depository',
         isManual: false,
         isLiability: false,
+        mask: null,
+        institutionName: null,
         balance: 0,
+        availableBalance: null,
+        creditLimit: null,
+        lastSyncAt: null,
+        needsLogin: false,
       },
     ]);
   });

@@ -1,6 +1,6 @@
 import { prisma } from '../lib/prisma';
 import type { RecurringSeries } from '../../prisma/generated/prisma';
-import { NotifyService, householdDay, notificationMoney } from './notifyService';
+import { NotifyService, householdDay, notificationMoney, notificationMoneyShort } from './notifyService';
 
 /**
  * Recurring charge detection.
@@ -27,6 +27,11 @@ const INTERVALS: ReadonlyArray<{ intervalDays: number; tolerance: number }> = [
   { intervalDays: 91, tolerance: 7 },
   { intervalDays: 365, tolerance: 15 },
 ];
+
+/** How long before the due day the bill push goes out. */
+const BILL_NOTICE_DAYS = 2;
+/** A balance older than this is not stated in a push. */
+const BALANCE_FRESH_MS = MS_PER_DAY;
 
 /** Share of gaps and amounts that must fit for a group to count as a series. */
 const CONSISTENCY_RATIO = 2 / 3;
@@ -267,29 +272,45 @@ export function detectSeries(transactions: RecurringTransactionInput[], now: Dat
   );
 }
 
-/** What a series costs in an average month (30.4375 days), rounded to cents. */
+/** What a series costs in a month, rounded to cents. Nominal cadences use calendar factors. */
 export function monthlyEquivalent(series: {
   averageAmount: number;
   intervalDays: number;
 }): number {
   if (!series.intervalDays) return 0;
-  return roundCents((series.averageAmount * 30.4375) / series.intervalDays);
+  switch (series.intervalDays) {
+    case 7:
+      return roundCents((series.averageAmount * 52) / 12);
+    case 14:
+      return roundCents((series.averageAmount * 26) / 12);
+    case 30:
+      return roundCents(series.averageAmount);
+    case 91:
+      return roundCents(series.averageAmount / 3);
+    case 365:
+      return roundCents(series.averageAmount / 12);
+    default:
+      return roundCents((series.averageAmount * 30.4375) / series.intervalDays);
+  }
+}
+
+/** The charges a series is made of: money out that counts, inside the look-back. */
+function chargesWhere(userId: string) {
+  return {
+    userId,
+    amount: { gt: 0 },
+    isTransfer: false,
+    hidden: false,
+    pending: false,
+    date: { gte: new Date(Date.now() - LOOKBACK_DAYS * MS_PER_DAY) },
+  };
 }
 
 export class RecurringService {
   /** Detects the user's series again and stores the result. */
   static async refreshForUser(userId: string): Promise<RecurringSeries[]> {
-    const since = new Date(Date.now() - LOOKBACK_DAYS * MS_PER_DAY);
-
     const transactions = await prisma.transaction.findMany({
-      where: {
-        userId,
-        amount: { gt: 0 }, // money out
-        isTransfer: false,
-        hidden: false,
-        pending: false,
-        date: { gte: since },
-      },
+      where: chargesWhere(userId),
       select: {
         amount: true,
         date: true,
@@ -398,6 +419,82 @@ export class RecurringService {
       priority: 3,
       click: '/recurring',
     });
+  }
+
+  /** The 09:00 job: one push for each active bill due in two household days. */
+  static async sendBillReminders(now: Date = new Date()): Promise<void> {
+    const due = new Date(householdDay(now).getTime() + BILL_NOTICE_DAYS * MS_PER_DAY);
+    const users = await prisma.user.findMany({
+      where: { notifyBills: true, ntfyTopic: { not: null } },
+      select: { id: true },
+    });
+
+    for (const user of users) {
+      try {
+        const bills = await prisma.recurringSeries.findMany({
+          where: { userId: user.id, status: 'ACTIVE', nextDate: due },
+        });
+        if (bills.length === 0) continue;
+
+        // Newest first, so the first match is the account that paid last.
+        const charges = await prisma.transaction.findMany({
+          where: chargesWhere(user.id),
+          orderBy: { date: 'desc' },
+          select: {
+            amount: true,
+            date: true,
+            name: true,
+            merchantName: true,
+            merchantDisplay: true,
+            account: {
+              select: {
+                name: true,
+                type: true,
+                isManual: true,
+                isActive: true,
+                availableBalance: true,
+                plaidItem: { select: { status: true, lastSyncAt: true } },
+              },
+            },
+          },
+        });
+
+        for (const bill of bills) {
+          const account = charges.find((charge) => merchantKey(charge) === bill.merchantKey)?.account;
+          const sentences = [
+            `${bill.displayName} is due in ${BILL_NOTICE_DAYS} days.`,
+            `It is usually ${notificationMoneyShort(bill.averageAmount)}.`,
+          ];
+
+          // Never state a balance that is missing, old, or not money the household can spend.
+          const item = account?.plaidItem;
+          if (
+            account &&
+            account.isActive &&
+            !account.isManual &&
+            account.type === 'depository' &&
+            account.availableBalance !== null &&
+            item?.lastSyncAt &&
+            item.status !== 'LOGIN_REQUIRED' &&
+            now.getTime() - item.lastSyncAt.getTime() <= BALANCE_FRESH_MS
+          ) {
+            sentences.push(`${account.name} has ${notificationMoneyShort(account.availableBalance)}.`);
+          }
+
+          await NotifyService.notify(user.id, {
+            kind: 'bill-due',
+            key: `${bill.id}:${due.toISOString().slice(0, 10)}`,
+            title: 'Bill due soon',
+            message: sentences.join(' '),
+            tags: ['calendar'],
+            priority: 3,
+            click: '/recurring',
+          });
+        }
+      } catch (error) {
+        console.error(`Bill reminders failed for user ${user.id}:`, error);
+      }
+    }
   }
 
   /** Nightly job: every user, one after another. */

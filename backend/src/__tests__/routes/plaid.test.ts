@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterEach, afterAll, mock } from 'bun:test';
+import { describe, it, expect, beforeAll, afterEach, afterAll, mock, spyOn } from 'bun:test';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 
@@ -70,6 +70,7 @@ mock.module('../../lib/plaid', () => ({
 }));
 
 // Bun hoists mock.module above the imports, so the app below already uses the fake.
+import { RecurringService } from '../../services/recurringService';
 import { app } from '../testApp';
 import { prisma } from '../../lib/prisma';
 
@@ -228,6 +229,7 @@ describe('Plaid connections API', () => {
   });
 
   it('exchanges a public token into one item and its accounts', async () => {
+    const findBills = spyOn(RecurringService, 'refreshForUser');
     const response = await request(app)
       .post('/api/plaid/exchange')
       .set('Authorization', authHeader())
@@ -247,6 +249,12 @@ describe('Plaid connections API', () => {
     }
     const item = await waitForSyncToSettle(response.body.item.id);
     expect(item.accessToken).toBe(`access-new-${stamp}`);
+    // Repeating bills are looked for as soon as the first history is in.
+    for (let attempt = 0; attempt < 250 && findBills.mock.calls.length === 0; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(findBills).toHaveBeenCalledWith(USER_ID);
+    findBills.mockRestore();
     expect(item.itemId).toBe(NEW_PLAID_ITEM_ID);
     expect(item.institutionId).toBe('ins_test');
     expect(item.status).toBe('ACTIVE');
@@ -273,6 +281,32 @@ describe('Plaid connections API', () => {
     });
     // The exchange calls accountsGet itself, and the first sync calls it once more (W2.3).
     expect(accountsGet).toHaveBeenCalledTimes(2);
+    expect(institutionsGetById).toHaveBeenCalledWith({
+      institution_id: 'ins_test',
+      country_codes: ['US'],
+      options: { include_optional_metadata: true },
+    });
+    expect(item.institutionLogo).toBe('');
+  });
+
+  it('stores the base64 institution logo returned by Plaid on exchange', async () => {
+    institutionsGetById.mockImplementationOnce(async () => ({
+      data: { institution: { name: 'Logo Bank', logo: 'iVBORw0KGgoAAAANSUhEUg==' } },
+    }));
+
+    const response = await request(app)
+      .post('/api/plaid/exchange')
+      .set('Authorization', authHeader())
+      .send({ public_token: 'public-logo-token' });
+
+    expect(response.status).toBe(200);
+    for (let attempt = 0; attempt < 250 && accountsGet.mock.calls.length < 2; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const item = await waitForSyncToSettle(response.body.item.id);
+    expect(item.institutionLogo).toBe('iVBORw0KGgoAAAANSUhEUg==');
+    // Already populated during exchange, so the background first sync did not ask Plaid again.
+    expect(institutionsGetById).toHaveBeenCalledTimes(1);
   });
 
   it('rejects a second item for the same institution and removes it at Plaid', async () => {

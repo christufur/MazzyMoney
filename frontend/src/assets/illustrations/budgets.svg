@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none">
+  <!-- Three labelled mason budget jars filled to different levels, with a small coin stack beside them. -->
+
+  <!-- Soft ground shadow -->
+  <ellipse cx="122" cy="149" rx="94" ry="8" fill="#22252b" fill-opacity="0.07"/>
+
+  <!-- Left jar: ~32% filled (pale sage, plenty of room left) -->
+  <g>
+    <path d="M41 64 L75 64 L75 71 C82 74, 84 80, 84 86 L84 136 C84 142.5, 79 147, 72.5 147 L43.5 147 C37 147, 32 142.5, 32 136 L32 86 C32 80, 34 74, 41 71 Z" fill="#ffffff" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Fill level (cleanly below label) -->
+    <path d="M34.5 118 L81.5 118 L81.5 136 C81.5 141, 77.5 144.5, 72.5 144.5 L43.5 144.5 C38.5 144.5, 34.5 141, 34.5 136 Z" fill="#dfe8e2"/>
+    <line x1="34.5" y1="118" x2="81.5" y2="118" stroke="#4f7a6a" stroke-width="2.5"/>
+    <!-- Glass highlight (cleanly above label) & subtle right shade -->
+    <rect x="38" y="79" width="4" height="10" rx="2" fill="#e4e0d6"/>
+    <path d="M75 74 C79.5 76.5, 81.5 81, 81.5 86 L81.5 136 C81.5 140.5, 78 144, 74 144.5 L74 74 Z" fill="#22252b" fill-opacity="0.06"/>
+    <!-- Paper label (unified border grammar across all three jars) -->
+    <rect x="41" y="92" width="34" height="20" rx="5" fill="#f6f4ef" stroke="#22252b" stroke-width="1.8"/>
+    <circle cx="48" cy="100" r="2.4" fill="#4f7a6a"/>
+    <rect x="54" y="98" width="15" height="3.8" rx="1.9" fill="#22252b"/>
+    <rect x="46" y="105.5" width="18" height="2.8" rx="1.4" fill="#c9c4b8"/>
+    <!-- Lid -->
+    <rect x="38" y="53" width="40" height="11" rx="4" fill="#c9c4b8" stroke="#22252b" stroke-width="2.5"/>
+  </g>
+
+  <!-- Right jar: ~84% filled (pale terracotta, near full) -->
+  <g>
+    <path d="M161 70 L195 70 L195 77 C202 80, 204 86, 204 92 L204 136 C204 142.5, 199 147, 192.5 147 L163.5 147 C157 147, 152 142.5, 152 136 L152 92 C152 86, 154 80, 161 77 Z" fill="#ffffff" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Fill level -->
+    <path d="M154.5 91 L201.5 91 L201.5 136 C201.5 141, 197.5 144.5, 192.5 144.5 L163.5 144.5 C158.5 144.5, 154.5 141, 154.5 136 Z" fill="#f0d9cd"/>
+    <line x1="154.5" y1="91" x2="201.5" y2="91" stroke="#a34f2c" stroke-width="2.5"/>
+    <!-- Glass highlight & subtle right shade -->
+    <rect x="158" y="96" width="3.5" height="9" rx="1.75" fill="#ffffff" fill-opacity="0.75"/>
+    <path d="M195 80 C199.5 82.5, 201.5 87, 201.5 92 L201.5 136 C201.5 140.5, 198 144, 194 144.5 L194 80 Z" fill="#22252b" fill-opacity="0.06"/>
+    <!-- Paper label -->
+    <rect x="161" y="102" width="34" height="20" rx="5" fill="#f6f4ef" stroke="#22252b" stroke-width="1.8"/>
+    <circle cx="168" cy="110" r="2.4" fill="#a34f2c"/>
+    <rect x="174" y="108" width="15" height="3.8" rx="1.9" fill="#22252b"/>
+    <rect x="166" y="115.5" width="16" height="2.8" rx="1.4" fill="#c9c4b8"/>
+    <!-- Lid -->
+    <rect x="158" y="59" width="40" height="11" rx="4" fill="#c9c4b8" stroke="#22252b" stroke-width="2.5"/>
+  </g>
+
+  <!-- Center taller jar (foreground): ~64% filled (sage) -->
+  <g>
+    <path d="M98 48 L138 48 L138 57 C146 61, 148 67, 148 75 L148 135 C148 142.5, 142.5 147, 135 147 L101 147 C93.5 147, 88 142.5, 88 135 L88 75 C88 67, 90 61, 98 57 Z" fill="#ffffff" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Fill level -->
+    <path d="M90.5 89 L145.5 89 L145.5 135 C145.5 141, 140.8 144.5, 135 144.5 L101 144.5 C95.2 144.5, 90.5 141, 90.5 135 Z" fill="#4f7a6a"/>
+    <line x1="90.5" y1="89" x2="145.5" y2="89" stroke="#3d6355" stroke-width="2.5"/>
+    <!-- Glass highlight & subtle right shade -->
+    <rect x="95" y="69" width="4.5" height="14" rx="2.25" fill="#e4e0d6"/>
+    <path d="M138 60 C143 63, 145.5 68, 145.5 75 L145.5 135 C145.5 140.5, 141.5 144, 136 144.5 L136 60 Z" fill="#22252b" fill-opacity="0.1"/>
+    <!-- Paper label -->
+    <rect x="98" y="96" width="40" height="23" rx="5.5" fill="#f6f4ef" stroke="#22252b" stroke-width="2"/>
+    <circle cx="106" cy="104.5" r="2.6" fill="#3d6355"/>
+    <rect x="113" y="102.5" width="18" height="4" rx="2" fill="#22252b"/>
+    <rect x="104" y="111" width="22" height="3" rx="1.5" fill="#c9c4b8"/>
+    <!-- Threaded collar & lid -->
+    <rect x="95" y="47" width="46" height="6" rx="2.5" fill="#e4e0d6" stroke="#22252b" stroke-width="2"/>
+    <rect x="94" y="36" width="48" height="12" rx="4.5" fill="#e4e0d6" stroke="#22252b" stroke-width="2.5"/>
+    <line x1="103" y1="42" x2="133" y2="42" stroke="#c9c4b8" stroke-width="2" stroke-linecap="round"/>
+  </g>
+
+  <!-- Tiny stack of 2 coins resting in front right -->
+  <g>
+    <path d="M192 142 L192 145 C192 147, 198 148.5, 204 148.5 C210 148.5, 216 147, 216 145 L216 142 Z" fill="#a34f2c" stroke="#22252b" stroke-width="2"/>
+    <ellipse cx="204" cy="142" rx="12" ry="3.5" fill="#f0d9cd" stroke="#22252b" stroke-width="2"/>
+    <path d="M193 136 L193 139 C193 141, 198.5 142.5, 204.5 142.5 C210.5 142.5, 216 141, 216 139 L216 136 Z" fill="#4f7a6a" stroke="#22252b" stroke-width="2"/>
+    <ellipse cx="204.5" cy="136" rx="11.5" ry="3.5" fill="#dfe8e2" stroke="#22252b" stroke-width="2"/>
+  </g>
+</svg>

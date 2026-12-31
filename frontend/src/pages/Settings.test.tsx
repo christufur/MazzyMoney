@@ -39,8 +39,11 @@ const post = vi.mocked(api.post);
 const settings = (overrides: Record<string, unknown> = {}) => ({
   ntfyTopic: 'mazzy-household',
   notifyLargeOver: 250,
+  notifyLowBalance: null,
+  notifyBills: false,
   notifyWeekly: true,
   serverConfigured: true,
+  serverUrl: 'https://box.tail1.ts.net:8443',
   ...overrides,
 });
 
@@ -91,7 +94,7 @@ describe('Settings page', () => {
     expect(screen.getByRole('checkbox', { name: 'Weekly recap' })).not.toBeChecked();
   });
 
-  it('saves the topic, the amount and the weekly switch', async () => {
+  it('saves the topic, both amounts and both switches', async () => {
     renderPage();
     await screen.findByLabelText('Topic');
 
@@ -99,6 +102,9 @@ describe('Settings page', () => {
     fireEvent.change(screen.getByLabelText('Tell me about charges over'), {
       target: { value: '300' },
     });
+    fireEvent.change(screen.getByLabelText('Tell me when a balance is under'), { target: { value: '200' } });
+    expect(screen.getByText('A push when checking or savings drops under $200.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Bills due soon' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Weekly recap' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -106,6 +112,8 @@ describe('Settings page', () => {
       expect(put).toHaveBeenCalledWith('/api/settings/notifications', {
         ntfyTopic: 'mazzy-new',
         notifyLargeOver: 300,
+        notifyLowBalance: 200,
+        notifyBills: true,
         notifyWeekly: false,
       })
     );
@@ -151,6 +159,18 @@ describe('Settings page', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('1 to 64 characters');
     expect(put).not.toHaveBeenCalled();
+  });
+
+  it('points at a wrong amount when the field is left, and stops once it is edited', async () => {
+    renderPage();
+    const amount = await screen.findByLabelText('Tell me when a balance is under');
+
+    fireEvent.change(amount, { target: { value: '-5' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.blur(amount);
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter an amount of 0 or more');
+    fireEvent.change(amount, { target: { value: '50' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('refuses a negative large charge amount', async () => {
@@ -207,14 +227,15 @@ describe('Settings page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Add a topic and save');
   });
 
-  it('tells the owner to set NTFY_URL when the server has none', async () => {
+  it('says so when the server has no ntfy, and leaves the steps out', async () => {
     get.mockResolvedValue({ data: settings({ serverConfigured: false }) });
 
     renderPage();
 
     expect(
-      await screen.findByText('Set NTFY_URL on the server to turn this on.')
+      await screen.findByText(/Notifications are not set up on this server yet/)
     ).toBeInTheDocument();
+    expect(screen.queryByText('How to get the pushes')).not.toBeInTheDocument();
   });
 
   it('shows how to subscribe in the ntfy app', async () => {
@@ -222,7 +243,7 @@ describe('Settings page', () => {
 
     expect(await screen.findByText('How to get the pushes')).toBeInTheDocument();
     expect(screen.getByText(/Install the ntfy app/)).toBeInTheDocument();
-    expect(screen.getByText('https://<host>.<tailnet>.ts.net:8443')).toBeInTheDocument();
+    expect(screen.getByText('https://box.tail1.ts.net:8443')).toBeInTheDocument();
     expect(screen.getByText(/Subscribe to the topic above/)).toBeInTheDocument();
   });
 

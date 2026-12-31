@@ -11,12 +11,11 @@ vi.mock('../contexts/AuthContext', () => ({
   AuthProvider: ({ children }: { children: ReactNode }) => children,
 }));
 
-// The manual accounts sheet has its own tests; here it only has to be on the page.
-// It renders a plain section here, which is what `asSection` turns it into on Connections.
+// The manual accounts card has its own tests; here it only has to be on the page.
 vi.mock('../components/accounts/ManualAccounts', () => ({
-  default: ({ asSection }: { asSection?: boolean }) => (
-    <section aria-label="Manual accounts">
-      <span>Manual accounts section ({asSection ? 'section' : 'card'})</span>
+  default: () => (
+    <section aria-label="Manual accounts" className="sheet">
+      <span>Manual accounts card</span>
     </section>
   ),
 }));
@@ -94,7 +93,7 @@ const renderPage = () =>
     </MemoryRouter>
   );
 
-/** The section for one bank, addressed by its accessible name. */
+/** The card for one bank, addressed by its accessible name. */
 const bankSection = (name: string) => screen.getByRole('region', { name });
 
 beforeEach(() => {
@@ -117,9 +116,8 @@ describe('Connections page', () => {
     renderPage();
 
     // Three listed banks, so the second half says whose they are instead of repeating the count.
-    expect(
-      await screen.findByText('Banks used on this server: 3 of 10 · 3 are yours')
-    ).toBeInTheDocument();
+    expect(await screen.findByText('3 of 10 used')).toBeInTheDocument();
+    expect(screen.queryByText(/of these/)).not.toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Bank connections used' })).toHaveAttribute(
       'aria-valuenow',
       '3'
@@ -132,21 +130,21 @@ describe('Connections page', () => {
 
     renderPage();
 
-    expect(
-      await screen.findByText('Banks used on this server: 2 of 10 · 1 is yours')
-    ).toBeInTheDocument();
+    expect(await screen.findByText('1 of these is yours.')).toBeInTheDocument();
+    expect(screen.getByText('2 of 10 used')).toBeInTheDocument();
   });
 
-  it('puts the limit line, the banks, and manual accounts in one spread with ruled sections', async () => {
+  it('renders separate cards for bank connections, each bank, and manual accounts', async () => {
     renderPage();
 
-    await screen.findByText(/Banks used on this server/);
+    await screen.findByText('3 of 10 used');
 
-    const spread = screen.getByRole('region', { name: 'Connections' });
-    expect(spread).toHaveClass('sheet');
-    expect(within(spread).getByRole('heading', { name: 'Banks' })).toBeInTheDocument();
-    // Manual accounts render as the last section of that spread, not as a second card.
-    expect(within(spread).getByRole('region', { name: 'Manual accounts' })).toBeInTheDocument();
+    const limitCard = screen.getByRole('region', { name: 'Bank connections' });
+    expect(limitCard).toHaveClass('sheet');
+    expect(screen.getByRole('heading', { name: 'Banks' })).toBeInTheDocument();
+    expect(bankSection('First Platypus Bank')).toHaveClass('sheet');
+    expect(bankSection('Second Bank')).toHaveClass('sheet');
+    expect(screen.getByRole('region', { name: 'Manual accounts' })).toHaveClass('sheet');
 
     // One title-size heading, and it is the layout's page title.
     const titleSized = screen
@@ -156,16 +154,18 @@ describe('Connections page', () => {
     expect(titleSized[0]).toHaveTextContent('Connections');
   });
 
-  it('shows Reconnect only for the bank that needs a new login', async () => {
+  it('shows Reconnect as a primary button only for the bank that needs a new login', async () => {
     renderPage();
 
-    await screen.findByText(/Banks used on this server/);
+    await screen.findByText('3 of 10 used');
 
     // Link asks for its token first, so wait for the button label to settle.
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Reconnect' })).toHaveLength(1));
 
     const loginNeeded = bankSection('Second Bank');
-    expect(within(loginNeeded).getByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
+    const reconnect = within(loginNeeded).getByRole('button', { name: 'Reconnect' });
+    expect(reconnect).toBeInTheDocument();
+    expect(reconnect).toHaveAttribute('data-variant', 'default');
     expect(within(loginNeeded).getByText('Login needed')).toBeInTheDocument();
     expect(within(loginNeeded).getByText('••2222')).toBeInTheDocument();
     expect(within(loginNeeded).getByText('savings')).toBeInTheDocument();
@@ -184,7 +184,7 @@ describe('Connections page', () => {
   it('shows the last sync time and the account subtype', async () => {
     renderPage();
 
-    await screen.findByText(/Banks used on this server/);
+    await screen.findByText('3 of 10 used');
 
     expect(within(bankSection('First Platypus Bank')).getByText(/^Last sync Nov 1, /)).toBeInTheDocument();
     expect(within(bankSection('Second Bank')).getByText('Not synced yet')).toBeInTheDocument();
@@ -195,7 +195,7 @@ describe('Connections page', () => {
 
     renderPage();
 
-    await screen.findByText(/Banks used on this server: 10 of 10/);
+    await screen.findByText('10 of 10 used');
 
     expect(await screen.findByRole('button', { name: 'Add bank' })).toBeDisabled();
     expect(
@@ -208,7 +208,7 @@ describe('Connections page', () => {
   it('removes a bank after the dialog confirmation, then reloads the list', async () => {
     renderPage();
 
-    await screen.findByText(/Banks used on this server/);
+    await screen.findByText('3 of 10 used');
 
     fireEvent.click(within(bankSection('First Platypus Bank')).getByRole('button', { name: 'Remove' }));
 
@@ -228,12 +228,12 @@ describe('Connections page', () => {
   it('does not remove a bank when the dialog is cancelled', async () => {
     renderPage();
 
-    await screen.findByText(/Banks used on this server/);
+    await screen.findByText('3 of 10 used');
 
     fireEvent.click(within(bankSection('First Platypus Bank')).getByRole('button', { name: 'Remove' }));
 
     const dialog = await screen.findByRole('alertdialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep bank' }));
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(removeItem).not.toHaveBeenCalled();
@@ -244,7 +244,7 @@ describe('Connections page', () => {
 
     renderPage();
 
-    await screen.findByText(/Banks used on this server/);
+    await screen.findByText('3 of 10 used');
 
     fireEvent.click(within(bankSection('First Platypus Bank')).getByRole('button', { name: 'Remove' }));
     const dialog = await screen.findByRole('alertdialog');
@@ -260,14 +260,14 @@ describe('Connections page', () => {
     renderPage();
 
     expect(await screen.findByText(/No banks connected yet/)).toBeInTheDocument();
-    expect(screen.getByText('Banks used on this server: 0 of 10 · 0 are yours')).toBeInTheDocument();
+    expect(screen.getByText('0 of 10 used')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Add bank' })).toBeEnabled();
-    // The manual accounts section stays on the page either way, as a section of the spread.
-    expect(screen.getByRole('region', { name: 'Manual accounts' })).toBeInTheDocument();
-    expect(screen.getByText('Manual accounts section (section)')).toBeInTheDocument();
+    // The manual accounts card stays on the page either way.
+    expect(screen.getByRole('region', { name: 'Manual accounts' })).toHaveClass('sheet');
+    expect(screen.getByText('Manual accounts card')).toBeInTheDocument();
   });
 
-  it('says the banks could not be loaded instead of showing an empty ledger', async () => {
+  it('says the banks could not be loaded instead of showing an empty list', async () => {
     getItems.mockRejectedValue({ response: { status: 500, data: { error: 'Server is starting.' } } });
 
     renderPage();
@@ -301,7 +301,6 @@ describe('PlaidLink', () => {
 
     const button = await screen.findByRole('button', { name: 'Reconnect' });
     expect(createLinkToken).toHaveBeenCalledWith('item-2');
-    // The outline variant is the quiet second action on the bank row.
     expect(button).toHaveAttribute('data-variant', 'outline');
 
     // Update mode returns no public token for a new Item, so nothing is exchanged.
