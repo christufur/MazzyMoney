@@ -13,7 +13,6 @@ interface TransactionNotesProps {
   editing: boolean;
   onEditingChange: (editing: boolean) => void;
   compact?: boolean;
-  className?: string;
 }
 
 /**
@@ -28,7 +27,6 @@ export const TransactionNotes: React.FC<TransactionNotesProps> = ({
   editing,
   onEditingChange,
   compact = false,
-  className,
 }) => {
   const [draft, setDraft] = useState(initialNotes);
   const [saving, setSaving] = useState(false);
@@ -50,8 +48,7 @@ export const TransactionNotes: React.FC<TransactionNotesProps> = ({
       <span
         className={cn(
           'block min-w-0 whitespace-pre-wrap break-words text-muted-foreground',
-          compact ? 'text-xs' : 'text-sm',
-          className
+          compact ? 'text-xs' : 'text-sm'
         )}
       >
         {initialNotes}
@@ -74,7 +71,7 @@ export const TransactionNotes: React.FC<TransactionNotesProps> = ({
   };
 
   return (
-    <span className={cn('block w-full space-y-2', compact && 'max-w-md', className)}>
+    <span className={cn('block w-full space-y-2', compact && 'max-w-md')}>
       <Textarea
         value={draft}
         onChange={event => setDraft(event.target.value)}

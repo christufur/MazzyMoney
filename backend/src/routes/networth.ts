@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma';
 import { sql, ts } from '../lib/db';
 import { authenticateToken } from '../middleware/auth';
 import { responseCache } from '../http/cache';
+import { cents } from '../services/analyticsService';
 import { householdDay } from '../services/notifyService';
 
 /**
@@ -12,8 +13,9 @@ import { householdDay } from '../services/notifyService';
  * (`isLiability = true`) that number is what is owed, so it counts NEGATIVE here.
  * Assets count positive.
  *
- * Everything is computed in memory from the snapshots of the user's active accounts. Each day carries the last known snapshot forward, and an account with
- * no snapshot yet on a day is simply left out of that day.
+ * Everything is computed in memory from the snapshots of the user's active accounts. Each day
+ * carries the last known snapshot forward, and an account with no snapshot yet on a day is
+ * simply left out of that day.
  */
 const netWorthRouter = createRouter();
 
@@ -67,8 +69,8 @@ interface SnapshotSeries {
 
 /**
  * GET /api/networth?range=1m|3m|6m|1y|all (default 6m)
- * Returns the current totals, the change over the range, the daily (or weekly)
- * history, and the account list with each balance.
+ * Returns the current totals, the daily (or weekly) history, and the account list
+ * with each balance.
  */
 netWorthRouter.get('/', async (c) => {
   try {
@@ -89,7 +91,6 @@ netWorthRouter.get('/', async (c) => {
         isLiability: true,
         currentBalance: true,
         availableBalance: true,
-        creditLimit: true,
         mask: true,
         plaidItem: { select: { institutionName: true, lastSyncAt: true, status: true } },
       },
@@ -120,7 +121,6 @@ netWorthRouter.get('/', async (c) => {
 
     return c.json({
       current,
-      change: buildChange(current.netWorth, points),
       points,
       estimatedBefore: estimated.until,
       accounts: accounts.map((account) => ({
@@ -132,9 +132,8 @@ netWorthRouter.get('/', async (c) => {
         mask: account.mask,
         institutionName: account.plaidItem?.institutionName ?? null,
         // The stored (positive) balance. The client negates liabilities for display.
-        balance: roundCents(account.currentBalance),
-        availableBalance: account.availableBalance === null ? null : roundCents(account.availableBalance),
-        creditLimit: account.creditLimit === null ? null : roundCents(account.creditLimit),
+        balance: cents(account.currentBalance),
+        availableBalance: account.availableBalance === null ? null : cents(account.availableBalance),
         lastSyncAt: account.plaidItem?.lastSyncAt?.toISOString() ?? null,
         needsLogin: account.plaidItem?.status === 'LOGIN_REQUIRED',
       })),
@@ -217,13 +216,13 @@ function currentTotals(accounts: AccountForNetWorth[]) {
     }
   }
 
-  const roundedAssets = roundCents(assets);
-  const roundedLiabilities = roundCents(liabilities);
+  const roundedAssets = cents(assets);
+  const roundedLiabilities = cents(liabilities);
 
   return {
     assets: roundedAssets,
     liabilities: roundedLiabilities,
-    netWorth: roundCents(roundedAssets - roundedLiabilities),
+    netWorth: cents(roundedAssets - roundedLiabilities),
   };
 }
 
@@ -242,13 +241,9 @@ function buildPoints(
     return [];
   }
 
-  const start =
-    range === 'all'
-      ? startOfUtcDay(earliest(snapshots))
-      : addDays(today, -RANGE_DAYS[range]);
-
-  const firstDay = start.getTime() > today.getTime() ? today : start;
-  const spanDays = Math.max(0, Math.round((today.getTime() - firstDay.getTime()) / DAY_MS));
+  // Every row is on or before today, so the span is never negative.
+  const firstDay = range === 'all' ? earliest(snapshots) : addDays(today, -RANGE_DAYS[range]);
+  const spanDays = dayNumber(today) - dayNumber(firstDay);
   const stepDays = spanDays > WEEKLY_AFTER_DAYS ? 7 : 1;
 
   const days: Date[] = [];
@@ -256,10 +251,7 @@ function buildPoints(
     days.push(addDays(firstDay, offset));
   }
   // A weekly range may end short of today; the chart should always reach it.
-  const lastDay = days[days.length - 1];
-  if (!lastDay || formatDateOnly(lastDay) !== formatDateOnly(today)) {
-    days.push(today);
-  }
+  if (spanDays % stepDays !== 0) days.push(today);
 
   const series = accounts.map<SnapshotSeries>((account) => ({
     account,
@@ -300,14 +292,14 @@ function buildPoints(
       }
     }
 
-    const roundedAssets = roundCents(assets);
-    const roundedLiabilities = roundCents(liabilities);
+    const roundedAssets = cents(assets);
+    const roundedLiabilities = cents(liabilities);
 
     return {
       date: formatDateOnly(day),
       assets: roundedAssets,
       liabilities: roundedLiabilities,
-      netWorth: roundCents(roundedAssets - roundedLiabilities),
+      netWorth: cents(roundedAssets - roundedLiabilities),
     };
   });
 }
@@ -320,25 +312,21 @@ function buildPoints(
  * keeps its first snapshot back to the earliest estimated day, so adding a manual
  * account does not draw a jump. `until` is the first real snapshot day, or null.
  */
-export function estimateEarlierBalances(
+function estimateEarlierBalances(
   accounts: Array<{ id: string; isLiability: boolean }>,
-  snapshots: SnapshotRow[],
-  transactions: Array<{ accountId: string; date: Date; amount: number }>
+  firstDays: SnapshotRow[],
+  dailyTotals: Array<{ accountId: string; date: Date; amount: number }>
 ): { rows: SnapshotRow[]; until: string | null } {
-  const first = new Map<string, SnapshotRow>();
-  for (const snapshot of snapshots) {
-    const seen = first.get(snapshot.accountId);
-    if (!seen || snapshot.date < seen.date) first.set(snapshot.accountId, snapshot);
-  }
-
+  const first = new Map(firstDays.map((row) => [row.accountId, row]));
   const rows: SnapshotRow[] = [];
   const held: SnapshotRow[] = [];
 
-  const byAccount = new Map<string, Array<{ date: Date; amount: number }>>();
-  for (const tx of transactions) {
-    const list = byAccount.get(tx.accountId);
-    if (list) list.push(tx);
-    else byAccount.set(tx.accountId, [tx]);
+  // Net money out per account and day, for days up to and including the account's first snapshot.
+  const outByAccount = new Map<string, Map<number, number>>();
+  for (const { accountId, date, amount } of dailyTotals) {
+    const outByDay = outByAccount.get(accountId) ?? new Map<number, number>();
+    outByAccount.set(accountId, outByDay);
+    outByDay.set(dayNumber(date), (outByDay.get(dayNumber(date)) ?? 0) + amount);
   }
 
   for (const account of accounts) {
@@ -346,29 +334,22 @@ export function estimateEarlierBalances(
     if (!anchor) continue;
     const anchorDay = dayNumber(anchor.date);
 
-    // Net money out per day, for days up to and including the anchor day.
-    const outByDay = new Map<number, number>();
-    for (const tx of byAccount.get(account.id) ?? []) {
-      const day = dayNumber(tx.date);
-      if (day > anchorDay) continue;
-      outByDay.set(day, (outByDay.get(day) ?? 0) + tx.amount);
-    }
-
-    const days = [...outByDay.keys()].sort((a, b) => b - a);
-    if (days.length === 0) {
+    const outByDay = outByAccount.get(account.id);
+    if (!outByDay) {
       held.push(anchor);
       continue;
     }
+    const days = [...outByDay.keys()].sort((a, b) => b - a);
 
     // Walk back from the anchor: the balance at the end of a day excludes what came after it.
     const sign = account.isLiability ? -1 : 1;
     let balance = anchor.balance;
     for (const day of days) {
-      if (day < anchorDay) rows.push({ accountId: account.id, date: new Date(day * DAY_MS), balance: roundCents(balance) });
+      if (day < anchorDay) rows.push({ accountId: account.id, date: new Date(day * DAY_MS), balance: cents(balance) });
       balance += sign * (outByDay.get(day) ?? 0);
     }
     const before = new Date((days[days.length - 1] - 1) * DAY_MS);
-    rows.push({ accountId: account.id, date: before, balance: roundCents(balance) });
+    rows.push({ accountId: account.id, date: before, balance: cents(balance) });
   }
 
   if (rows.length === 0) return { rows, until: null };
@@ -378,26 +359,7 @@ export function estimateEarlierBalances(
     if (anchor.date > start) rows.push({ accountId: anchor.accountId, date: start, balance: anchor.balance });
   }
 
-  const until = earliest([...first.values()]);
-  return { rows, until: formatDateOnly(until) };
-}
-
-/** Change against the first point of the range. Percent is null when that value is 0. */
-function buildChange(currentNetWorth: number, points: NetWorthPoint[]) {
-  if (points.length === 0) {
-    return { amount: 0, percent: null };
-  }
-
-  const first = points[0].netWorth;
-  const amount = roundCents(currentNetWorth - first);
-
-  if (first === 0) {
-    return { amount, percent: null };
-  }
-
-  // Divide by the size of the first value so an improvement is positive even when
-  // the net worth started out negative.
-  return { amount, percent: roundCents((amount / Math.abs(first)) * 100) };
+  return { rows, until: formatDateOnly(earliest(firstDays)) };
 }
 
 // --- Helpers -------------------------------------------------------------
@@ -408,14 +370,6 @@ function resolveRange(value: unknown): NetWorthRange {
     return value as NetWorthRange;
   }
   return DEFAULT_RANGE;
-}
-
-function roundCents(amount: number): number {
-  return Math.round(amount * 100) / 100;
-}
-
-function startOfUtcDay(now: Date = new Date()): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
 function addDays(day: Date, days: number): Date {

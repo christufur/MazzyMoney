@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, mock, type Mock } from 'bun:test';
+import { describe, it, expect, beforeEach, afterAll, afterEach, mock } from 'bun:test';
 import { prisma } from '../../lib/prisma';
 import { NotifyService, householdDay } from '../../services/notifyService';
 
@@ -6,16 +6,14 @@ import { NotifyService, householdDay } from '../../services/notifyService';
 // cleanup only ever targets rows this file created.
 const stamp = Date.now();
 const USER_ID = `notify-user-${stamp}`;
-const OTHER_USER_ID = `notify-other-${stamp}`;
 const TOPIC = `mazzy-notify-${stamp}`;
 
 const realFetch = globalThis.fetch;
 const fetchMock = mock(async (_url: any, _init?: any) => new Response('ok', { status: 200 }));
 
 const cleanup = async () => {
-  const users = [USER_ID, OTHER_USER_ID];
-  await prisma.notificationLog.deleteMany({ where: { userId: { in: users } } });
-  await prisma.user.deleteMany({ where: { id: { in: users } } });
+  await prisma.notificationLog.deleteMany({ where: { userId: USER_ID } });
+  await prisma.user.deleteMany({ where: { id: USER_ID } });
 };
 
 const setTopic = (topic: string | null) =>
@@ -39,26 +37,6 @@ const notification = (overrides: Record<string, any> = {}) => ({
 });
 
 describe('NotifyService', () => {
-  beforeAll(async () => {
-    await cleanup();
-    await prisma.user.create({
-      data: {
-        id: USER_ID,
-        email: `notify-${stamp}@example.com`,
-        fullName: 'Notify Tester',
-        passwordHash: 'hash',
-      },
-    });
-    await prisma.user.create({
-      data: {
-        id: OTHER_USER_ID,
-        email: `notify-other-${stamp}@example.com`,
-        fullName: 'Other Tester',
-        passwordHash: 'hash',
-      },
-    });
-  });
-
   beforeEach(async () => {
     process.env.NTFY_URL = 'http://ntfy.test';
     process.env.APP_URL = 'https://money.example.ts.net';
@@ -68,14 +46,6 @@ describe('NotifyService', () => {
         id: USER_ID,
         email: `notify-${stamp}@example.com`,
         fullName: 'Notify Tester',
-        passwordHash: 'hash',
-      },
-    });
-    await prisma.user.create({
-      data: {
-        id: OTHER_USER_ID,
-        email: `notify-other-${stamp}@example.com`,
-        fullName: 'Other Tester',
         passwordHash: 'hash',
       },
     });

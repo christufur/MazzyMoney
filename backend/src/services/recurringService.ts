@@ -14,7 +14,7 @@ import { NotifyService, householdDay, notificationMoney, notificationMoneyShort 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /** How much history the detector looks at. A yearly bill needs more than a year. */
-export const LOOKBACK_DAYS = 400;
+const LOOKBACK_DAYS = 400;
 
 /**
  * Standard intervals and how far one gap may be from it. The windows never overlap,
@@ -50,7 +50,7 @@ const PRICE_CHANGE_RATE = 0.05;
 const PRICE_CHANGE_MIN_AMOUNT = 1;
 
 /** A change older than this is still stored (the page can show it), but no longer pushed. */
-export const PRICE_CHANGE_PUSH_DAYS = 120;
+const PRICE_CHANGE_PUSH_DAYS = 120;
 
 export interface RecurringTransactionInput {
   amount: number;
@@ -348,28 +348,20 @@ export class RecurringService {
         (before ? before.status === 'ACTIVE' : true) &&
         (!before?.amountChangedAt || change!.changedOn.getTime() > before.amountChangedAt.getTime());
 
+      const fields = {
+        displayName: series.displayName,
+        averageAmount: series.averageAmount,
+        intervalDays: series.intervalDays,
+        lastDate: series.lastDate,
+        nextDate: series.nextDate,
+        // Untouched when there is no new change, so the page keeps its old line.
+        ...(isNewChange ? { previousAmount: change!.from, amountChangedAt: change!.changedOn } : {}),
+      };
       const savedSeries = await prisma.recurringSeries.upsert({
         where: { userId_merchantKey: { userId, merchantKey: series.merchantKey } },
         // `status` is deliberately absent: a user's IGNORED stays IGNORED.
-        update: {
-          displayName: series.displayName,
-          averageAmount: series.averageAmount,
-          intervalDays: series.intervalDays,
-          lastDate: series.lastDate,
-          nextDate: series.nextDate,
-          // Untouched when there is no new change, so the page keeps its old line.
-          ...(isNewChange ? { previousAmount: change!.from, amountChangedAt: change!.changedOn } : {}),
-        },
-        create: {
-          userId,
-          merchantKey: series.merchantKey,
-          displayName: series.displayName,
-          averageAmount: series.averageAmount,
-          intervalDays: series.intervalDays,
-          lastDate: series.lastDate,
-          nextDate: series.nextDate,
-          ...(isNewChange ? { previousAmount: change!.from, amountChangedAt: change!.changedOn } : {}),
-        },
+        update: fields,
+        create: { userId, merchantKey: series.merchantKey, ...fields },
       });
       saved.push(savedSeries);
 

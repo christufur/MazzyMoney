@@ -134,9 +134,7 @@ const RuleSummary: React.FC<{ rule: Rule; accounts: AccountOption[] }> = ({ rule
   const actions: React.ReactNode[] = [];
   if (rule.setCategory) {
     actions.push(
-      <>
-        {actions.length === 0 ? 'Set' : 'set'} category to <Emphasis>{rule.setCategory}</Emphasis>
-      </>
+      <>Set category to <Emphasis>{rule.setCategory}</Emphasis></>
     );
   }
   if (rule.setMerchant) {

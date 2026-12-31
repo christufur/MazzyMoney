@@ -506,19 +506,6 @@ describe('Budgets API', () => {
     expect(await prisma.budget.findUnique({ where: { id: other.id } })).not.toBeNull();
   });
 
-  it('still serves GET /api/budgets/categories', async () => {
-    for (let index = 0; index < 5; index++) {
-      await addSpending({ amount: 10, category: 'Groceries' });
-    }
-
-    const response = await request(app)
-      .get('/api/budgets/categories')
-      .set('Authorization', authHeader());
-
-    expect(response.status).toBe(200);
-    expect(response.body.categories).toContain('Groceries');
-  });
-
   describe('GET /api/budgets/suggestions', () => {
     /** Three full months back from this one, oldest first: the window read. */
     const lastThreeFullMonths = [-3, -2, -1].map((offset) => monthOffset(offset));

@@ -206,7 +206,6 @@ describe('GET /api/networth', () => {
       institutionName: null,
       balance: 1500,
       availableBalance: null,
-      creditLimit: null,
       lastSyncAt: null,
       needsLogin: false,
     });
@@ -220,7 +219,6 @@ describe('GET /api/networth', () => {
       institutionName: null,
       balance: 2500,
       availableBalance: null,
-      creditLimit: null,
       lastSyncAt: null,
       needsLogin: false,
     });
@@ -235,7 +233,6 @@ describe('GET /api/networth', () => {
       institutionName: null,
       balance: 400,
       availableBalance: null,
-      creditLimit: null,
       lastSyncAt: null,
       needsLogin: false,
     });
@@ -276,8 +273,6 @@ describe('GET /api/networth', () => {
       liabilities: 0,
       netWorth: 451000,
     });
-    // The range starts before the first snapshot, so the first point is 0 and percent has no meaning.
-    expect(response.body.change).toEqual({ amount: 451000, percent: null });
   });
 
   it('returns about a month of daily points for range=1m, ending today', async () => {
@@ -295,7 +290,6 @@ describe('GET /api/networth', () => {
     // The 200-day-old snapshot is carried all the way forward.
     expect(points[0].netWorth).toBe(1000);
     expect(points[points.length - 1].netWorth).toBe(1200);
-    expect(response.body.change).toEqual({ amount: 200, percent: 20 });
   });
 
   it('samples a range longer than 6 months once a week, always including today', async () => {
@@ -398,7 +392,6 @@ describe('GET /api/networth', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.current).toEqual({ assets: 0, liabilities: 0, netWorth: 0 });
-    expect(response.body.change).toEqual({ amount: 0, percent: null });
     expect(response.body.points).toEqual([]);
     expect(response.body.accounts).toEqual([]);
   });
@@ -423,7 +416,6 @@ describe('GET /api/networth', () => {
         institutionName: null,
         balance: 0,
         availableBalance: null,
-        creditLimit: null,
         lastSyncAt: null,
         needsLogin: false,
       },
@@ -442,19 +434,6 @@ describe('GET /api/networth', () => {
     expect(response.body.accounts[0].balance).toBe(100.01);
     const points = response.body.points as Array<{ netWorth: number }>;
     expect(points[points.length - 2].netWorth).toBe(99.99);
-  });
-
-  it('reports a null percent when the range starts at zero', async () => {
-    const checking = await createAccount({ name: 'Checking', currentBalance: 250 });
-    await addSnapshot(checking.id, 0, 250);
-
-    const response = await netWorthRequest('?range=1m');
-
-    expect(response.status).toBe(200);
-    // The account has no snapshot on the first day of the range, so the first point is 0.
-    const first = response.body.points[0];
-    expect(first.netWorth).toBe(0);
-    expect(response.body.change).toEqual({ amount: 250, percent: null });
   });
 
   it('falls back to 6m for an unknown range', async () => {

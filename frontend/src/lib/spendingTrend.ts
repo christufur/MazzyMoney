@@ -11,7 +11,7 @@ export interface SpendingTrendPoint {
   previous: number | null;
 }
 
-export interface SpendingTrendInput {
+interface SpendingTrendInput {
   currentDays: DailySpend[];
   previousDays: DailySpend[];
   daysInCurrent: number;
@@ -77,38 +77,14 @@ export function spendingComparison(
   isCurrent: boolean,
   prevMonthLabel: string
 ): string | null {
-  if (!hasPreviousData || points.length === 0) return null;
-  let lastCurrent: SpendingTrendPoint | null = null;
-  for (let i = points.length - 1; i >= 0; i -= 1) {
-    if (points[i].current !== null) {
-      lastCurrent = points[i];
-      break;
-    }
-  }
-  if (!lastCurrent || lastCurrent.current === null) return null;
+  if (!hasPreviousData) return null;
+  const current = points.filter((point) => point.current !== null).pop();
+  if (!current) return null;
+  // A longer month runs past the end of the previous one, so take the last day that has a figure.
+  const previous = (isCurrent ? points.slice(0, current.day) : points).filter((point) => point.previous !== null).pop();
+  if (!previous) return null;
 
-  let prevValue: number | null = null;
-  if (isCurrent) {
-    prevValue = lastCurrent.previous;
-    if (prevValue === null) {
-      for (let i = lastCurrent.day - 1; i >= 0; i -= 1) {
-        if (points[i]?.previous !== null) {
-          prevValue = points[i].previous;
-          break;
-        }
-      }
-    }
-  } else {
-    for (let i = points.length - 1; i >= 0; i -= 1) {
-      if (points[i].previous !== null) {
-        prevValue = points[i].previous;
-        break;
-      }
-    }
-  }
-  if (prevValue === null) return null;
-
-  const diff = wholeDiff(lastCurrent.current, prevValue);
+  const diff = wholeDiff(current.current!, previous.previous!);
   const against = isCurrent ? 'at this point last month' : `in ${prevMonthLabel}`;
   if (diff < 0) return `${moneyWhole(-diff)} less than ${against}`;
   if (diff > 0) return `${moneyWhole(diff)} more than ${against}`;

@@ -2,6 +2,8 @@ import { createRouter } from '../http/types';
 import { prisma } from '../lib/prisma';
 import { authenticateToken } from '../middleware/auth';
 import { responseCache } from '../http/cache';
+import { cents } from '../services/analyticsService';
+import { utcDate } from '../services/importService';
 
 const accountsRouter = createRouter();
 
@@ -34,33 +36,13 @@ accountsRouter.get('/', async (c) => {
   try {
     const userId = c.var.user.id;
 
-    const [accounts, items] = await Promise.all([
-      prisma.account.findMany({
-        where: { userId, isActive: true },
-        orderBy: { createdAt: 'asc' },
-        include: { plaidItem: { select: { institutionName: true, lastSyncAt: true, status: true } } },
-      }),
-      prisma.plaidItem.findMany({
-        where: { userId },
-        orderBy: { createdAt: 'asc' },
-        select: { institutionName: true },
-      }),
-    ]);
-
-    const totalBalance = accounts.reduce((sum, acc) => sum + acc.currentBalance, 0);
-    const totalAvailable = accounts.reduce((sum, acc) => sum + (acc.availableBalance ?? 0), 0);
-
-    return c.json({
-      accounts: accounts.map(formatAccountForFrontend),
-      // Kept for the current frontend (it reads `institution.name`) until W2.5 rebuilds the page.
-      institution: items[0] ? { name: items[0].institutionName } : null,
-      connected: items.length > 0,
-      summary: {
-        totalAccounts: accounts.length,
-        totalBalance,
-        totalAvailable,
-      },
+    const accounts = await prisma.account.findMany({
+      where: { userId, isActive: true },
+      orderBy: { createdAt: 'asc' },
+      include: { plaidItem: { select: { institutionName: true, lastSyncAt: true, status: true } } },
     });
+
+    return c.json({ accounts: accounts.map(formatAccountForFrontend) });
   } catch (error: any) {
     console.error('Error fetching accounts:', error);
     return c.json({ error: 'Failed to fetch accounts' }, 500);
@@ -97,7 +79,7 @@ accountsRouter.post('/manual', async (c) => {
     // A loan is a liability unless the user says otherwise.
     const isLiability = body.isLiability ?? kind === 'loan';
 
-    const currentBalance = roundCents(body.balance);
+    const currentBalance = cents(body.balance);
     const today = startOfUtcDay();
 
     const account = await prisma.$transaction(async (tx) => {
@@ -222,7 +204,7 @@ accountsRouter.post('/manual/:id/balance', async (c) => {
       snapshotDate = parsed;
     }
 
-    const balance = roundCents(body.balance);
+    const balance = cents(body.balance);
     const isToday = snapshotDate.getTime() === today.getTime();
 
     const account = await prisma.$transaction(async (tx) => {
@@ -271,36 +253,6 @@ accountsRouter.delete('/manual/:id', async (c) => {
   }
 });
 
-/**
- * GET /api/accounts/manual/:id/history
- * Every balance snapshot, oldest first (YYYY-MM-DD).
- */
-accountsRouter.get('/manual/:id/history', async (c) => {
-  try {
-    const userId = c.var.user.id;
-
-    const existing = await findManualAccount(userId, c.req.param('id'));
-    if (!existing) {
-      return c.json({ error: 'MANUAL_ACCOUNT_NOT_FOUND' }, 404);
-    }
-
-    const snapshots = await prisma.balanceSnapshot.findMany({
-      where: { accountId: existing.id },
-      orderBy: { date: 'asc' },
-    });
-
-    return c.json({
-      snapshots: snapshots.map((snapshot) => ({
-        date: formatDateOnly(snapshot.date),
-        balance: snapshot.balance,
-      })),
-    });
-  } catch (error: any) {
-    console.error('Error fetching manual account history:', error);
-    return c.json({ error: 'Failed to fetch manual account history' }, 500);
-  }
-});
-
 // --- Helpers -------------------------------------------------------------
 
 /**
@@ -327,10 +279,6 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-function roundCents(amount: number): number {
-  return Math.round(amount * 100) / 100;
-}
-
 /** Today at 00:00 UTC, the date part used by BalanceSnapshot. */
 function startOfUtcDay(now: Date = new Date()): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
@@ -340,26 +288,7 @@ function startOfUtcDay(now: Date = new Date()): Date {
 function parseDateOnly(value: unknown): Date | null {
   if (typeof value !== 'string') return null;
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return null;
-
-  const year = Number(match[1]);
-  const month = Number(match[2]) - 1;
-  const day = Number(match[3]);
-  const date = new Date(Date.UTC(year, month, day));
-
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month ||
-    date.getUTCDate() !== day
-  ) {
-    return null;
-  }
-
-  return date;
-}
-
-function formatDateOnly(date: Date): string {
-  return date.toISOString().slice(0, 10);
+  return match && utcDate(Number(match[1]), Number(match[2]), Number(match[3]));
 }
 
 // Helper function to format account for frontend (matching Plaid format)

@@ -1,7 +1,4 @@
 import jwt from 'jsonwebtoken';
-import dotenv from 'dotenv';
-
-dotenv.config();
 
 const DEFAULT_JWT_EXPIRES_IN = '30d';
 

@@ -4,7 +4,7 @@ import { TransactionDetailBody } from './TransactionDetail';
 import { displayNameOf } from './transaction';
 import type { TransactionRow } from './transaction';
 
-export interface ReviewCardProps {
+interface ReviewCardProps {
   row: TransactionRow;
   categories: string[];
   busy: boolean;
@@ -15,7 +15,7 @@ export interface ReviewCardProps {
   onFlag: (changes: { isTransfer?: boolean; hidden?: boolean }) => void;
   onConfirm: () => void;
   onSkip: () => void;
-  refCallback?: (node: HTMLElement | null) => void;
+  refCallback: (node: HTMLElement | null) => void;
 }
 
 /**

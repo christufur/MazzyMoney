@@ -61,7 +61,7 @@ const relativeTiming = (row: RecurringSeries, today: number) => {
   return days === 1 ? 'tomorrow' : `in ${days} days`;
 };
 
-const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 /** A price change stays on the page for this long, then the row reads like any other. */
 const PRICE_CHANGE_DAYS = 120;
@@ -120,6 +120,14 @@ const SeriesRow: React.FC<SeriesRowProps> = ({
   const cadence = frequencyLabel(row.intervalDays);
   const priceChange = priceChangeNote(row, today);
   const differsFromMonthly = Math.abs(row.monthlyEquivalent - row.averageAmount) >= 0.01;
+  const priceLine = priceChange && (
+    <span data-testid={`price-change-${row.id}`} className="mt-0.5 block text-xs text-muted-foreground">
+      <span className={cn(!ignored && (priceChange.up ? 'text-ink' : 'text-positive-ink'))}>
+        {priceChange.up ? 'Up' : 'Down'}
+      </span>{' '}
+      from <span className="tabular-nums">{priceChange.from}</span> since {priceChange.since}
+    </span>
+  );
 
   if (phone) {
     const meta = ignored
@@ -146,14 +154,7 @@ const SeriesRow: React.FC<SeriesRowProps> = ({
           >
             {row.displayName}
           </span>
-          {priceChange && (
-            <span data-testid={`price-change-${row.id}`} className="mt-0.5 block text-xs text-muted-foreground">
-              <span className={cn(!ignored && (priceChange.up ? 'text-ink' : 'text-positive-ink'))}>
-                {priceChange.up ? 'Up' : 'Down'}
-              </span>{' '}
-              from <span className="tabular-nums">{priceChange.from}</span> since {priceChange.since}
-            </span>
-          )}
+          {priceLine}
           <span className="mt-0.5 block text-xs text-muted-foreground">{meta}</span>
         </div>
         <div className="flex shrink-0 items-center">
@@ -215,14 +216,7 @@ const SeriesRow: React.FC<SeriesRowProps> = ({
           >
             {row.displayName}
           </span>
-          {priceChange && (
-            <span data-testid={`price-change-${row.id}`} className="mt-0.5 block text-xs text-muted-foreground">
-              <span className={cn(!ignored && (priceChange.up ? 'text-ink' : 'text-positive-ink'))}>
-                {priceChange.up ? 'Up' : 'Down'}
-              </span>{' '}
-              from <span className="tabular-nums">{priceChange.from}</span> since {priceChange.since}
-            </span>
-          )}
+          {priceLine}
         </span>
       </span>
       <span className="text-sm text-muted-foreground">{cadence}</span>
@@ -342,7 +336,6 @@ const RecurringPage: React.FC = () => {
     // Sorted by next date ascending: overdue bills have past dates and stay at the top.
     const active = rows
       .filter((row) => row.status === 'ACTIVE')
-      .slice()
       .sort((a, b) => new Date(a.nextDate).getTime() - new Date(b.nextDate).getTime());
     const cutoff = Date.now() + 30 * MS_PER_DAY;
     const overdue = new Set(

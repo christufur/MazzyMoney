@@ -29,7 +29,14 @@ const describeAlert = (alert: BudgetAlert) => {
 
 const PERCENT_PROBLEM = 'Enter a percent from 0 to 200.';
 
-export interface BudgetAlertsDialogProps {
+const NEW_ALERT = {
+  thresholdPercent: '90',
+  alertType: 'BUDGET_APPROACHING' as BudgetAlert['alertType'],
+  emailEnabled: true,
+  isEnabled: true,
+};
+
+interface BudgetAlertsDialogProps {
   budget: Budget | null;
   alerts: BudgetAlert[];
   onClose: () => void;
@@ -42,12 +49,7 @@ export const BudgetAlertsDialog: React.FC<BudgetAlertsDialogProps> = ({
   onClose,
   onAlertsChange,
 }) => {
-  const [alertForm, setAlertForm] = useState({
-    thresholdPercent: '90',
-    alertType: 'BUDGET_APPROACHING' as BudgetAlert['alertType'],
-    emailEnabled: true,
-    isEnabled: true,
-  });
+  const [alertForm, setAlertForm] = useState(NEW_ALERT);
   const [alertError, setAlertError] = useState<string | null>(null);
   const [percentError, setPercentError] = useState<string | undefined>();
   const [savingAlert, setSavingAlert] = useState(false);
@@ -55,19 +57,14 @@ export const BudgetAlertsDialog: React.FC<BudgetAlertsDialogProps> = ({
 
   useEffect(() => {
     if (!budget) return;
-    setAlertForm({
-      thresholdPercent: '90',
-      alertType: 'BUDGET_APPROACHING',
-      emailEnabled: true,
-      isEnabled: true,
-    });
+    setAlertForm(NEW_ALERT);
     setAlertError(null);
     setPercentError(undefined);
   }, [budget]);
 
   const toggleAlertFlag = async (alert: BudgetAlert, field: 'isEnabled' | 'emailEnabled') => {
     if (!budget) return;
-    setSavingToggle(`${alert.id}-${field}`);
+    setSavingToggle(alert.id);
     try {
       const response = await budgetAPI.updateAlert(budget.id, alert.id, { [field]: !alert[field] });
       onAlertsChange(
@@ -109,19 +106,12 @@ export const BudgetAlertsDialog: React.FC<BudgetAlertsDialogProps> = ({
       setSavingAlert(true);
       setAlertError(null);
       const response = await budgetAPI.createAlert(budget.id, {
+        ...alertForm,
         thresholdPercent: parseFloat(alertForm.thresholdPercent),
-        alertType: alertForm.alertType,
-        emailEnabled: alertForm.emailEnabled,
-        isEnabled: alertForm.isEnabled,
       });
 
       onAlertsChange(budget.id, [...alerts, response.alert]);
-      setAlertForm({
-        thresholdPercent: '90',
-        alertType: 'BUDGET_APPROACHING',
-        emailEnabled: true,
-        isEnabled: true,
-      });
+      setAlertForm(NEW_ALERT);
     } catch (err: any) {
       setAlertError(err.response?.data?.error || 'Could not save this alert. Try again.');
     } finally {
@@ -152,8 +142,7 @@ export const BudgetAlertsDialog: React.FC<BudgetAlertsDialogProps> = ({
 
         <ul className="md:max-h-64 md:overflow-y-auto">
           {alerts.map((alert) => {
-            const busy =
-              savingToggle === `${alert.id}-isEnabled` || savingToggle === `${alert.id}-emailEnabled`;
+            const busy = savingToggle === alert.id;
             return (
               <li
                 key={alert.id}

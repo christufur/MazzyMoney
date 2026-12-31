@@ -16,7 +16,6 @@ import {
   customRangeLabel,
   type DateRange,
   type TransactionFiltersState,
-  type TypeFilter,
 } from './transactionFilters';
 import type { BalanceSource } from '@/lib/balance';
 
@@ -27,15 +26,41 @@ export interface AccountOption extends BalanceSource {
   institutionName: string | null;
 }
 
-export interface FilterControlsProps {
+interface FilterControlsProps {
   filters: TransactionFiltersState;
   categories: string[];
   accounts: AccountOption[];
   onCategoryChange: (value: string) => void;
   onAccountChange: (value: string) => void;
   onDateRangeChange: (value: DateRange) => void;
-  onTypeChange: (value: TypeFilter) => void;
+  onTypeChange: (value: string) => void;
 }
+
+const FilterSelect: React.FC<{
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  /** The filter sheet: full width, with the label above. */
+  stacked: boolean;
+  width: string;
+  children: React.ReactNode;
+}> = ({ id, label, value, onChange, stacked, width, children }) => (
+  <div className={stacked ? 'space-y-1.5' : undefined}>
+    {stacked && <Label htmlFor={id}>{label}</Label>}
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger
+        id={stacked ? id : undefined}
+        size="sm"
+        aria-label={label}
+        className={stacked ? 'w-full' : width}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>{children}</SelectContent>
+    </Select>
+  </div>
+);
 
 const FilterSelects: React.FC<FilterControlsProps & { stacked: boolean }> = ({
   filters,
@@ -48,99 +73,71 @@ const FilterSelects: React.FC<FilterControlsProps & { stacked: boolean }> = ({
   stacked,
 }) => {
   const customLabel = customRangeLabel(filters.from, filters.to);
-  const dateSelectValue = customLabel ? 'custom' : filters.dateRange;
 
   return (
     <>
-      <div className={stacked ? 'space-y-1.5' : undefined}>
-        {stacked && <Label htmlFor="filter-category">Category</Label>}
-        <Select value={filters.category} onValueChange={onCategoryChange}>
-          <SelectTrigger
-            id={stacked ? 'filter-category' : undefined}
-            size="sm"
-            aria-label="Category"
-            className={stacked ? 'w-full' : 'w-40'}
-          >
-            <SelectValue placeholder="All categories" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All categories</SelectItem>
-            {categories.map(name => (
-              <SelectItem key={name} value={name}>
-                {name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+      <FilterSelect
+        id="filter-category"
+        label="Category"
+        value={filters.category}
+        onChange={onCategoryChange}
+        stacked={stacked}
+        width="w-40"
+      >
+        <SelectItem value="all">All categories</SelectItem>
+        {categories.map(name => (
+          <SelectItem key={name} value={name}>
+            {name}
+          </SelectItem>
+        ))}
+      </FilterSelect>
 
-      <div className={stacked ? 'space-y-1.5' : undefined}>
-        {stacked && <Label htmlFor="filter-account">Account</Label>}
-        <Select value={filters.accountId} onValueChange={onAccountChange}>
-          <SelectTrigger
-            id={stacked ? 'filter-account' : undefined}
-            size="sm"
-            aria-label="Account"
-            className={stacked ? 'w-full' : 'w-44'}
-          >
-            <SelectValue placeholder="All accounts" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All accounts</SelectItem>
-            {accounts.map(account => (
-              <SelectItem key={account.id} value={account.id}>
-                {account.name}
-                {account.mask ? ` ••${account.mask}` : ''}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+      <FilterSelect
+        id="filter-account"
+        label="Account"
+        value={filters.accountId}
+        onChange={onAccountChange}
+        stacked={stacked}
+        width="w-44"
+      >
+        <SelectItem value="all">All accounts</SelectItem>
+        {accounts.map(account => (
+          <SelectItem key={account.id} value={account.id}>
+            {account.name}
+            {account.mask ? ` ••${account.mask}` : ''}
+          </SelectItem>
+        ))}
+      </FilterSelect>
 
-      <div className={stacked ? 'space-y-1.5' : undefined}>
-        {stacked && <Label htmlFor="filter-date-range">Date range</Label>}
-        <Select
-          value={dateSelectValue}
-          onValueChange={value => {
-            if (value !== 'custom') onDateRangeChange(value as DateRange);
-          }}
-        >
-          <SelectTrigger
-            id={stacked ? 'filter-date-range' : undefined}
-            size="sm"
-            aria-label="Date range"
-            className={stacked ? 'w-full' : 'w-40'}
-          >
-            <SelectValue placeholder="Last 90 days" />
-          </SelectTrigger>
-          <SelectContent>
-            {customLabel && <SelectItem value="custom">{customLabel}</SelectItem>}
-            <SelectItem value="30">Last 30 days</SelectItem>
-            <SelectItem value="90">Last 90 days</SelectItem>
-            <SelectItem value="365">Last 365 days</SelectItem>
-            <SelectItem value="all">All time</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+      <FilterSelect
+        id="filter-date-range"
+        label="Date range"
+        value={customLabel ? 'custom' : filters.dateRange}
+        onChange={value => {
+          if (value !== 'custom') onDateRangeChange(value as DateRange);
+        }}
+        stacked={stacked}
+        width="w-40"
+      >
+        {customLabel && <SelectItem value="custom">{customLabel}</SelectItem>}
+        <SelectItem value="30">Last 30 days</SelectItem>
+        <SelectItem value="90">Last 90 days</SelectItem>
+        <SelectItem value="365">Last 365 days</SelectItem>
+        <SelectItem value="all">All time</SelectItem>
+      </FilterSelect>
 
-      <div className={stacked ? 'space-y-1.5' : undefined}>
-        {stacked && <Label htmlFor="filter-type">Type</Label>}
-        <Select value={filters.type} onValueChange={value => onTypeChange(value as TypeFilter)}>
-          <SelectTrigger
-            id={stacked ? 'filter-type' : undefined}
-            size="sm"
-            aria-label="Type"
-            className={stacked ? 'w-full' : 'w-32'}
-          >
-            <SelectValue placeholder="All types" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All types</SelectItem>
-            <SelectItem value="income">Income</SelectItem>
-            <SelectItem value="expense">Expense</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+      <FilterSelect
+        id="filter-type"
+        label="Type"
+        value={filters.type}
+        onChange={onTypeChange}
+        stacked={stacked}
+        width="w-32"
+      >
+        <SelectItem value="all">All types</SelectItem>
+        <SelectItem value="income">Income</SelectItem>
+        <SelectItem value="expense">Expense</SelectItem>
+      </FilterSelect>
     </>
   );
 };

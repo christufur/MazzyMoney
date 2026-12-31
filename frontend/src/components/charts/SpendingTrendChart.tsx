@@ -11,14 +11,13 @@ import {
 import { money } from '@/lib/money';
 import type { SpendingTrendPoint } from '@/lib/spendingTrend';
 
-export interface SpendingTrendChartProps {
+interface SpendingTrendChartProps {
   data: SpendingTrendPoint[];
   currentLabel: string;
   previousLabel: string;
 }
 
 const formatAxisMoney = (amount: number) => {
-  if (amount === 0) return '$0';
   if (amount >= 1_000_000) return `$${(amount / 1_000_000).toFixed(1)}M`;
   if (amount >= 1_000) {
     const k = amount / 1_000;
@@ -98,8 +97,6 @@ const SpendingTrendChart: React.FC<SpendingTrendChartProps> = ({
   currentLabel,
   previousLabel,
 }) => {
-  const lastDay = data.length;
-  const ticks = [1, 8, 15, 22, lastDay].filter((d, i, arr) => d <= lastDay && arr.indexOf(d) === i);
   const yTicks = buildYTicks(data);
 
   return (
@@ -121,7 +118,7 @@ const SpendingTrendChart: React.FC<SpendingTrendChartProps> = ({
             <CartesianGrid vertical={false} stroke="var(--border)" />
             <XAxis
               dataKey="day"
-              ticks={ticks}
+              ticks={[1, 8, 15, 22, data.length]}
               tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
               tickLine={false}
               axisLine={false}

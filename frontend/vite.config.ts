@@ -2,8 +2,8 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 
-// Charts are heavy and only Insights, Budgets and Net worth draw them, so they get
-// their own chunk and load with those pages. React and the router are needed on
+// Charts are heavy and the shell does not draw them, so they get
+// their own chunk and load with the pages that do. React and the router are needed on
 // every page. clsx and tailwind-merge go in `vendor`: they are tiny helpers that
 // the entry needs, and leaving them to default chunking would let the entry pull
 // the charts chunk in eagerly just to reach clsx.

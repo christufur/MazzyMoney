@@ -8,7 +8,7 @@ import { app } from '../testApp';
 import { prisma } from '../../lib/prisma';
 import { generateToken } from '../../services/jwtService';
 import { AnalyticsService } from '../../services/analyticsService';
-import { BudgetSyncService } from '../../services/budgetSyncService';
+import { BudgetSyncService, monthKey } from '../../services/budgetSyncService';
 
 // H6: transfers between your own accounts, credit-card payments, and hidden rows
 // must never count as income, expenses, or budget spending. The transactions list
@@ -24,7 +24,6 @@ const year = now.getUTCFullYear();
 const monthIndex = now.getUTCMonth();
 const monthStart = new Date(Date.UTC(year, monthIndex, 1));
 const monthEnd = new Date(Date.UTC(year, monthIndex + 1, 0, 23, 59, 59, 999));
-const month = monthIndex + 1;
 
 const token = () => generateToken(userId);
 const auth = () => `Bearer ${token()}`;
@@ -212,26 +211,7 @@ describe('Totals without transfers and hidden rows', () => {
     });
   });
 
-  it('AnalyticsService.getMonthlySummary reports the current month without transfers', async () => {
-    const summary = await AnalyticsService.getMonthlySummary(userId, year);
-    const current = summary.find(entry => entry.month === month);
-
-    expect(current).toMatchObject({
-      month,
-      income: 2000,
-      expenses: 100,
-      netIncome: 1900
-    });
-  });
-
   it('AnalyticsService leaves transfers and hidden rows out of every spending total', async () => {
-    const trends = await AnalyticsService.getSpendingTrends(userId, 1);
-    const monthKey = monthStart.toISOString().substring(0, 7);
-    const thisMonth = trends.find(entry => entry.month === monthKey);
-
-    expect(thisMonth).toMatchObject({ Groceries: 100 });
-    expect(thisMonth).not.toHaveProperty('Transfer');
-
     const merchants = await AnalyticsService.getTopMerchants(userId);
     expect(merchants.map(merchant => merchant.name)).not.toContain('Transfer');
     expect(merchants.find(merchant => merchant.name === 'Whole Foods')).toMatchObject({
@@ -239,11 +219,8 @@ describe('Totals without transfers and hidden rows', () => {
       transactionCount: 1
     });
 
-    const days = await AnalyticsService.getSpendingByDayOfWeek(userId);
-    expect(days.reduce((sum, day) => sum + day.totalSpent, 0)).toBe(100);
-
-    const forecast = await AnalyticsService.getSpendingForecast(userId);
-    expect(forecast.totalPredicted).toBe(100);
+    const days = await AnalyticsService.getDailySpending(userId, monthStart, monthEnd);
+    expect(days.reduce((sum, day) => sum + day.amount, 0)).toBe(100);
   });
 
   it('a budget counts only counted spending in its category', async () => {
@@ -260,43 +237,13 @@ describe('Totals without transfers and hidden rows', () => {
       }
     });
 
-    const spending = await BudgetSyncService.calculateBudgetSpending(budget);
+    const spending = await BudgetSyncService.budgetForMonth(budget, monthKey(now));
 
     // 100 groceries; the hidden 40 and the transfers are not spending.
-    expect(spending).toEqual({
+    expect(spending).toMatchObject({
       spent: 100,
       remaining: 100,
       percentUsed: 50
     });
-  });
-
-  it('budget categories come from counted expenses only', async () => {
-    await prisma.transaction.createMany({
-      data: [
-        ...Array.from({ length: 4 }, (_, index) => ({
-          ...baseTransaction,
-          id: `totals-cat-${runId}-${index}`,
-          plaidTransactionId: `totals-plaid-cat-${runId}-${index}`,
-          name: `Groceries ${index}`,
-          amount: 10,
-          primaryCategory: 'Groceries'
-        })),
-        ...Array.from({ length: 5 }, (_, index) => ({
-          ...baseTransaction,
-          id: `totals-cat-transfer-${runId}-${index}`,
-          plaidTransactionId: `totals-plaid-cat-transfer-${runId}-${index}`,
-          name: `Transfer ${index}`,
-          amount: 10,
-          primaryCategory: 'Transfer Only',
-          isTransfer: true
-        }))
-      ]
-    });
-
-    const categories = await BudgetSyncService.getAvailableCategories(userId);
-
-    // Groceries has 5 counted rows; the transfer category also has 5 but none of them count.
-    expect(categories).toContain('Groceries');
-    expect(categories).not.toContain('Transfer Only');
   });
 });

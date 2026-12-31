@@ -44,15 +44,13 @@ export const ReviewLine: React.FC<{ total: number }> = ({ total }) =>
 
 export const ReviewCard: React.FC<ReviewCardProps> = ({ loading, rows, total }) => (
   <section aria-label="To review" className="sheet order-2 p-4 md:p-6">
-    <div className="flex items-center justify-between gap-3">
-      <div className="flex items-center gap-2">
-        <h2 className="section-label">To review</h2>
-        {!loading && total > 0 && (
-          <span className="inline-flex min-w-6 items-center justify-center rounded-full bg-primary-tint px-2 py-0.5 text-xs font-semibold tabular-nums text-primary">
-            {total}
-          </span>
-        )}
-      </div>
+    <div className="flex items-center gap-2">
+      <h2 className="section-label">To review</h2>
+      {!loading && total > 0 && (
+        <span className="inline-flex min-w-6 items-center justify-center rounded-full bg-primary-tint px-2 py-0.5 text-xs font-semibold tabular-nums text-primary">
+          {total}
+        </span>
+      )}
     </div>
     {loading ? (
       <div className="mt-3 space-y-3">

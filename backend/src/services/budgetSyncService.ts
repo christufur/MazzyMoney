@@ -7,7 +7,7 @@ import { prisma } from '../lib/prisma';
 import { sql, ts } from '../lib/db';
 import { Budget } from '../../prisma/generated/prisma';
 import { BudgetAlertService } from './budgetAlertService';
-import { COUNTED, cents } from './analyticsService';
+import { cents } from './analyticsService';
 
 /** How far back rollover is computed. Older months start from zero. */
 const MAX_ROLLOVER_MONTHS = 36;
@@ -141,28 +141,6 @@ export class BudgetSyncService {
   }
 
   /**
-   * Net spending for a budget's category in one month, floored at 0.
-   *
-   * Expenses are positive and refunds negative in the same category, so the net
-   * sum is what the month actually cost. Transfers and hidden rows never count (H6).
-   */
-  static async spentInMonth(budget: Budget, month: string): Promise<number> {
-    const { start, endExclusive } = monthRange(month);
-
-    const result = await prisma.transaction.aggregate({
-      where: {
-        userId: budget.userId,
-        ...COUNTED,
-        primaryCategory: budget.category,
-        date: { gte: start, lt: endExclusive }
-      },
-      _sum: { amount: true }
-    });
-
-    return cents(Math.max(0, result._sum.amount || 0));
-  }
-
-  /**
    * Everything the page shows for one budget in one month.
    *
    * `rolloverIn` is the previous month's `remaining` (positive or negative) when
@@ -221,7 +199,6 @@ export class BudgetSyncService {
     months = 6,
     table?: SpendingTable
   ): Promise<BudgetHistoryPoint[]> {
-    const first = addMonths(month, -(months - 1));
     const start = this.startMonth(budget);
     // Nothing to read at all when every month in the window is before the start.
     const spending =
@@ -246,20 +223,6 @@ export class BudgetSyncService {
     }
 
     return points;
-  }
-
-  /**
-   * Current-month snapshot for a budget, kept for callers that only need the
-   * `{ spent, remaining, percentUsed }` shape.
-   */
-  static async calculateBudgetSpending(budget: Budget): Promise<{
-    spent: number;
-    remaining: number;
-    percentUsed: number;
-  }> {
-    const snapshot = await this.budgetForMonth(budget, this.currentMonth());
-    const { spent, remaining, percentUsed } = snapshot;
-    return { spent, remaining, percentUsed };
   }
 
   /**
@@ -329,40 +292,6 @@ export class BudgetSyncService {
     suggestions.sort((a, b) => b.average - a.average);
 
     return { months, suggestions };
-  }
-
-  /**
-   * Get budget categories from user's transaction history
-   */
-  static async getAvailableCategories(userId: string): Promise<string[]> {
-    const categories = await prisma.transaction.groupBy({
-      by: ['primaryCategory'],
-      where: {
-        userId,
-        ...COUNTED,
-        primaryCategory: { not: null },
-        amount: { gt: 0 } // Only expenses have meaningful categories for budgeting
-      },
-      _count: {
-        id: true
-      },
-      having: {
-        id: {
-          _count: {
-            gte: 5 // Only include categories with at least 5 transactions
-          }
-        }
-      },
-      orderBy: {
-        _count: {
-          id: 'desc'
-        }
-      }
-    });
-
-    return categories
-      .map(c => c.primaryCategory)
-      .filter((cat): cat is string => cat !== null);
   }
 
   /**

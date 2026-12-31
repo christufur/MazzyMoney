@@ -61,9 +61,8 @@ const CloseMonthPage: React.FC = () => {
   const { month = '' } = useParams();
   const valid = MONTH.test(month) && month < monthKey(new Date());
   const next = valid ? addMonths(month, 1) : '';
-  const prev = valid ? addMonths(month, -1) : '';
   const name = valid ? monthName(month, false) : '';
-  const prevName = valid ? monthName(prev, false) : '';
+  const prevName = valid ? monthName(addMonths(month, -1), false) : '';
   const nextName = valid ? monthName(next, false) : '';
 
   const [loading, setLoading] = useState(true);

@@ -277,17 +277,4 @@ router.delete('/:id', async (c) => {
   }
 });
 
-// GET /api/budgets/categories
-router.get('/categories', async (c) => {
-  try {
-    const userId = c.var.user.id;
-    const categories = await BudgetSyncService.getAvailableCategories(userId);
-
-    return c.json({ categories });
-  } catch (error: any) {
-    console.error('Error fetching categories:', error);
-    return c.json({ error: 'Failed to fetch categories' }, 500);
-  }
-});
-
 export default router;

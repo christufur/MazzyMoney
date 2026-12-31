@@ -36,15 +36,15 @@ export const TRANSACTION_GRID_NO_ACCOUNT =
 export const REVIEW_GRID =
   'md:grid-cols-[1rem_3rem_minmax(0,1fr)_9.5rem_5rem_6.25rem] lg:grid-cols-[1rem_3.5rem_minmax(0,1fr)_10rem_10rem_6.5rem_6.25rem]';
 
-export interface PhoneTransactionRowProps {
+interface PhoneTransactionRowProps {
   row: TransactionRow;
-  selectMode?: boolean;
-  selected?: boolean;
+  selectMode: boolean;
+  selected: boolean;
   /** The page already names the account. */
-  hideAccount?: boolean;
+  hideAccount: boolean;
   /** Another account on the page has the same name. */
-  showMask?: boolean;
-  onSelect?: () => void;
+  showMask: boolean;
+  onSelect: () => void;
   onOpenDetail: () => void;
 }
 
@@ -54,10 +54,10 @@ export interface PhoneTransactionRowProps {
  */
 export const PhoneTransactionRow: React.FC<PhoneTransactionRowProps> = ({
   row,
-  selectMode = false,
-  selected = false,
-  hideAccount = false,
-  showMask = false,
+  selectMode,
+  selected,
+  hideAccount,
+  showMask,
   onSelect,
   onOpenDetail,
 }) => {
@@ -152,15 +152,15 @@ export const PhoneTransactionRow: React.FC<PhoneTransactionRowProps> = ({
   );
 };
 
-export interface TransactionRowViewProps {
+interface TransactionRowViewProps {
   row: TransactionRow;
   /** The category list, loaded once by the page. */
-  categories?: string[];
+  categories: string[];
   selected?: boolean;
   /** Passing this shows the checkbox that puts the row in a bulk edit. */
   onSelect?: () => void;
-  onCategoryChange?: (category: string) => void;
-  onNoteChange?: (notes: string) => void;
+  onCategoryChange: (category: string) => void;
+  onNoteChange: (notes: string) => void;
   /** Opens the detail sheet at the right on desktop. */
   onOpenDetail?: () => void;
   /** The trailing control: the reviewed toggle in the list, "Looks right" in review mode. */
@@ -216,7 +216,7 @@ export const TransactionRowView: React.FC<TransactionRowViewProps> = ({
     if (!onRowClick) return;
     const target = event.target as HTMLElement | null;
     if (target?.closest(INTERACTIVE_SELECTOR)) return;
-    if (typeof window !== 'undefined' && window.getSelection()?.toString()) return;
+    if (window.getSelection()?.toString()) return;
     onRowClick();
   };
 
@@ -307,7 +307,7 @@ export const TransactionRowView: React.FC<TransactionRowViewProps> = ({
                   compact
                   editing={editingNote}
                   onEditingChange={setEditingNote}
-                  onUpdate={notes => onNoteChange?.(notes)}
+                  onUpdate={onNoteChange}
                 />
               </PopoverContent>
             </Popover>
@@ -359,8 +359,7 @@ export const TransactionRowView: React.FC<TransactionRowViewProps> = ({
           transactionId={row.id}
           currentCategory={category}
           categories={categories}
-          compact
-          onUpdate={next => onCategoryChange?.(next)}
+          onUpdate={onCategoryChange}
         />
       </div>
 

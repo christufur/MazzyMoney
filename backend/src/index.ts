@@ -5,7 +5,6 @@ import { prisma } from './lib/prisma';
 import { TransactionSyncService } from './services/transactionSyncService';
 import { RecurringService } from './services/recurringService';
 
-// Import routes
 import authRoutes from './routes/auth';
 import plaidRoutes from './routes/plaid';
 import transactionRoutes from './routes/transactions';
@@ -47,9 +46,9 @@ app.use('*', jsonBody({
 // Routes
 app.route('/api/auth', authRoutes);
 app.route('/api/plaid', plaidRoutes);
-app.route('/api/transactions', transactionRoutes); // New cached transactions route
+app.route('/api/transactions', transactionRoutes);
 app.route('/api/categories', categoryRoutes); // The one display-category list
-app.route('/api/accounts', accountsRouter); // New cached accounts route
+app.route('/api/accounts', accountsRouter);
 app.route('/api/budgets', budgets);
 app.route('/api/analytics', analyticsRoutes);
 app.route('/api/recurring', recurringRoutes);
@@ -132,19 +131,15 @@ app.post('/api/admin/sync-all', async (c) => {
     return c.json({ error: 'Unauthorized' }, 401);
   }
 
-  try {
-    console.log('Manual sync triggered via admin endpoint');
-    TransactionSyncService.syncAll().catch((error) => {
-      console.error('Admin sync failed:', error);
-    });
+  console.log('Manual sync triggered via admin endpoint');
+  TransactionSyncService.syncAll().catch((error) => {
+    console.error('Admin sync failed:', error);
+  });
 
-    return c.json({
-      message: 'Background sync started',
-      timestamp: new Date().toISOString()
-    });
-  } catch (error) {
-    return c.json({ error: 'Failed to start sync' }, 500);
-  }
+  return c.json({
+    message: 'Background sync started',
+    timestamp: new Date().toISOString()
+  });
 });
 
 // An unknown API address is a JSON 404, never the web page.
@@ -176,19 +171,13 @@ const startServer = async () => {
 };
 
 // Graceful shutdown
-process.on('SIGINT', async () => {
+const shutDown = async () => {
   console.log('\n🛑 Shutting down server...');
   await prisma.$disconnect();
   process.exit(0);
-});
-
-process.on('SIGTERM', async () => {
-  console.log('\n🛑 Shutting down server...');
-  await prisma.$disconnect();
-  process.exit(0);
-});
-
-export { startServer };
+};
+process.on('SIGINT', shutDown);
+process.on('SIGTERM', shutDown);
 
 if (Bun.main === __filename) {
   startServer();

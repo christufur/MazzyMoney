@@ -15,11 +15,12 @@ interface BudgetsCardProps {
   isPhone: boolean;
 }
 
-const pctOf = (b: Budget) => (b.available > 0 ? b.spent / b.available : b.spent > 0 ? Infinity : 0);
+const pctOf = (b: Pick<Budget, 'spent' | 'available'>) =>
+  b.available > 0 ? b.spent / b.available : b.spent > 0 ? Infinity : 0;
+const barWidth = (b: Pick<Budget, 'spent' | 'available'>) => `${Math.min(100, pctOf(b) * 100)}%`;
 
 const BudgetRow: React.FC<{ b: Budget; to: string }> = ({ b, to }) => {
   const over = b.spent > b.available;
-  const pct = b.available > 0 ? Math.min(100, (b.spent / b.available) * 100) : b.spent > 0 ? 100 : 0;
 
   return (
     <li className="row-line last:border-b-0">
@@ -44,7 +45,7 @@ const BudgetRow: React.FC<{ b: Budget; to: string }> = ({ b, to }) => {
         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
           <div
             className={cn('h-full rounded-full', over ? 'bg-negative' : 'bg-positive')}
-            style={{ width: `${pct}%` }}
+            style={{ width: barWidth(b) }}
           />
         </div>
       </Link>
@@ -58,12 +59,6 @@ export const BudgetsCard: React.FC<BudgetsCardProps> = ({ loading, budgets, mont
   const totalBudgetSpent = useMemo(() => budgets.reduce((s, b) => s + b.spent, 0), [budgets]);
   const totalBudgetAvailable = useMemo(() => budgets.reduce((s, b) => s + b.available, 0), [budgets]);
   const totalBudgetOver = totalBudgetSpent > totalBudgetAvailable;
-  const totalBudgetPct =
-    totalBudgetAvailable > 0
-      ? Math.min(100, (totalBudgetSpent / totalBudgetAvailable) * 100)
-      : totalBudgetSpent > 0
-        ? 100
-        : 0;
   const { dateFrom: from, dateTo: to } = rangeFor(month);
 
   return (
@@ -108,7 +103,7 @@ export const BudgetsCard: React.FC<BudgetsCardProps> = ({ loading, budgets, mont
                   'h-full rounded-full',
                   totalBudgetOver ? 'bg-negative' : 'bg-positive'
                 )}
-                style={{ width: `${totalBudgetPct}%` }}
+                style={{ width: barWidth({ spent: totalBudgetSpent, available: totalBudgetAvailable }) }}
               />
             </div>
           </div>
