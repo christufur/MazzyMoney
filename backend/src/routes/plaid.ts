@@ -1,14 +1,15 @@
-import { Router, Request, Response } from 'express';
+import { createRouter } from '../http/types';
 import { Products, CountryCode } from 'plaid';
 import { prisma } from '../lib/prisma';
 import { authenticateToken } from '../middleware/auth';
+import { responseCache } from '../http/cache';
 import { plaidClient, ITEM_LIMIT, plaidErrorCode } from '../lib/plaid';
 import { TransactionSyncService } from '../services/transactionSyncService';
 
-const router = Router();
+const router = createRouter();
 
 // Protect all routes with authentication
-router.use(authenticateToken);
+router.use('*', authenticateToken, responseCache);
 
 /**
  * POST /api/plaid/link-token
@@ -16,9 +17,9 @@ router.use(authenticateToken);
  * Without itemId: a Link token for a new Item (blocked when the server is at ITEM_LIMIT).
  * With itemId: update mode for that Item, so a re-login never uses another free place.
  */
-router.post('/link-token', async (req: Request, res: Response) => {
-  const userId = req.user!.id;
-  const { itemId } = req.body ?? {};
+router.post('/link-token', async (c) => {
+  const userId = c.var.user.id;
+  const { itemId } = c.var.body ?? {};
 
   try {
     if (itemId) {
@@ -27,7 +28,7 @@ router.post('/link-token', async (req: Request, res: Response) => {
       });
 
       if (!item) {
-        return res.status(404).json({ error: 'ITEM_NOT_FOUND' });
+        return c.json({ error: 'ITEM_NOT_FOUND' }, 404);
       }
 
       const response = await plaidClient.linkTokenCreate({
@@ -38,12 +39,12 @@ router.post('/link-token', async (req: Request, res: Response) => {
         access_token: item.accessToken,
       });
 
-      return res.json({ link_token: response.data.link_token });
+      return c.json({ link_token: response.data.link_token });
     }
 
     const used = await prisma.plaidItem.count();
     if (used >= ITEM_LIMIT) {
-      return res.status(409).json({ error: 'ITEM_LIMIT' });
+      return c.json({ error: 'ITEM_LIMIT' }, 409);
     }
 
     const response = await plaidClient.linkTokenCreate({
@@ -54,10 +55,10 @@ router.post('/link-token', async (req: Request, res: Response) => {
       language: 'en',
     });
 
-    res.json({ link_token: response.data.link_token });
+    return c.json({ link_token: response.data.link_token });
   } catch (error: any) {
     console.error('Error creating link token:', plaidErrorCode(error) ?? error.message);
-    res.status(500).json({ error: 'Failed to create link token' });
+    return c.json({ error: 'Failed to create link token' }, 500);
   }
 });
 
@@ -66,12 +67,12 @@ router.post('/link-token', async (req: Request, res: Response) => {
  * Body: { public_token }
  * Stores one PlaidItem plus its accounts. One Item per institution per user.
  */
-router.post('/exchange', async (req: Request, res: Response) => {
-  const userId = req.user!.id;
-  const { public_token } = req.body ?? {};
+router.post('/exchange', async (c) => {
+  const userId = c.var.user.id;
+  const { public_token } = c.var.body ?? {};
 
   if (!public_token) {
-    return res.status(400).json({ error: 'public_token is required' });
+    return c.json({ error: 'public_token is required' }, 400);
   }
 
   // Set once Plaid has created the Item and cleared once it is saved; an unsaved Item still costs a free place.
@@ -90,7 +91,7 @@ router.post('/exchange', async (req: Request, res: Response) => {
 
     if (!institutionId) {
       await removeUnsavedItem(unsavedAccessToken);
-      return res.status(502).json({ error: 'MISSING_INSTITUTION_ID' });
+      return c.json({ error: 'MISSING_INSTITUTION_ID' }, 502);
     }
 
     const institutionResponse = await plaidClient.institutionsGetById({
@@ -106,7 +107,7 @@ router.post('/exchange', async (req: Request, res: Response) => {
     if (existing) {
       // A second Item for the same bank costs one of the 10 free places, so revoke it.
       await removeUnsavedItem(unsavedAccessToken);
-      return res.status(409).json({ error: 'DUPLICATE_INSTITUTION' });
+      return c.json({ error: 'DUPLICATE_INSTITUTION' }, 409);
     }
 
     const item = await prisma.plaidItem.create({
@@ -169,7 +170,7 @@ router.post('/exchange', async (req: Request, res: Response) => {
       console.error(`First sync failed for item ${item.id}:`, syncError);
     });
 
-    res.json({
+    return c.json({
       item: {
         id: item.id,
         institutionName: item.institutionName,
@@ -179,7 +180,7 @@ router.post('/exchange', async (req: Request, res: Response) => {
   } catch (error: any) {
     await removeUnsavedItem(unsavedAccessToken);
     console.error('Error exchanging public token:', plaidErrorCode(error) ?? error.message);
-    res.status(500).json({ error: 'Failed to exchange public token' });
+    return c.json({ error: 'Failed to exchange public token' }, 500);
   }
 });
 
@@ -196,9 +197,9 @@ async function removeUnsavedItem(accessToken: string | null) {
  * GET /api/plaid/items
  * The user's connected banks, plus the server-wide Item count for the connections page.
  */
-router.get('/items', async (req: Request, res: Response) => {
+router.get('/items', async (c) => {
   try {
-    const userId = req.user!.id;
+    const userId = c.var.user.id;
 
     const items = await prisma.plaidItem.findMany({
       where: { userId },
@@ -214,7 +215,7 @@ router.get('/items', async (req: Request, res: Response) => {
 
     const used = await prisma.plaidItem.count();
 
-    res.json({
+    return c.json({
       items: items.map((item) => ({
         id: item.id,
         institutionName: item.institutionName,
@@ -228,7 +229,7 @@ router.get('/items', async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     console.error('Error fetching plaid items:', error);
-    res.status(500).json({ error: 'Failed to fetch connected banks' });
+    return c.json({ error: 'Failed to fetch connected banks' }, 500);
   }
 });
 
@@ -236,16 +237,16 @@ router.get('/items', async (req: Request, res: Response) => {
  * DELETE /api/plaid/items/:id
  * Revokes the Item at Plaid, then deletes the row (accounts and transactions cascade).
  */
-router.delete('/items/:id', async (req: Request, res: Response) => {
-  const userId = req.user!.id;
+router.delete('/items/:id', async (c) => {
+  const userId = c.var.user.id;
 
   try {
     const item = await prisma.plaidItem.findFirst({
-      where: { id: req.params.id, userId },
+      where: { id: c.req.param('id'), userId },
     });
 
     if (!item) {
-      return res.status(404).json({ error: 'ITEM_NOT_FOUND' });
+      return c.json({ error: 'ITEM_NOT_FOUND' }, 404);
     }
 
     try {
@@ -255,16 +256,16 @@ router.delete('/items/:id', async (req: Request, res: Response) => {
       // The Item is already gone at Plaid: still drop the local row.
       if (code !== 'ITEM_NOT_FOUND') {
         console.error('Error removing item from Plaid:', code ?? removeError?.message);
-        return res.status(502).json({ error: 'PLAID_REMOVE_FAILED', code });
+        return c.json({ error: 'PLAID_REMOVE_FAILED', code }, 502);
       }
     }
 
     await prisma.plaidItem.delete({ where: { id: item.id } });
 
-    res.json({ success: true });
+    return c.json({ success: true });
   } catch (error: any) {
     console.error('Error deleting plaid item:', error);
-    res.status(500).json({ error: 'Failed to remove connected bank' });
+    return c.json({ error: 'Failed to remove connected bank' }, 500);
   }
 });
 

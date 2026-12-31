@@ -1,6 +1,8 @@
-import { Router, Request, Response } from 'express';
+import { createRouter } from '../http/types';
 import { prisma } from '../lib/prisma';
+import { sql, ts } from '../lib/db';
 import { authenticateToken } from '../middleware/auth';
+import { responseCache } from '../http/cache';
 import { householdDay } from '../services/notifyService';
 
 /**
@@ -10,13 +12,12 @@ import { householdDay } from '../services/notifyService';
  * (`isLiability = true`) that number is what is owed, so it counts NEGATIVE here.
  * Assets count positive.
  *
- * Everything is computed in memory from one snapshot query for the user's active
- * accounts. Each day carries the last known snapshot forward, and an account with
+ * Everything is computed in memory from the snapshots of the user's active accounts. Each day carries the last known snapshot forward, and an account with
  * no snapshot yet on a day is simply left out of that day.
  */
-const netWorthRouter = Router();
+const netWorthRouter = createRouter();
 
-netWorthRouter.use(authenticateToken);
+netWorthRouter.use('*', authenticateToken, responseCache);
 
 /** Day windows for the fixed ranges. `all` starts at the earliest snapshot instead. */
 const RANGE_DAYS = {
@@ -59,7 +60,7 @@ interface SnapshotRow {
 
 interface SnapshotSeries {
   account: AccountForNetWorth;
-  rows: Array<{ date: string; balance: number }>;
+  rows: Array<{ day: number; balance: number }>;
   /** Index of the last row that is on or before the day being computed. */
   index: number;
 }
@@ -69,10 +70,10 @@ interface SnapshotSeries {
  * Returns the current totals, the change over the range, the daily (or weekly)
  * history, and the account list with each balance.
  */
-netWorthRouter.get('/', async (req: Request, res: Response) => {
+netWorthRouter.get('/', async (c) => {
   try {
-    const userId = req.user!.id;
-    const range = resolveRange(req.query.range);
+    const userId = c.var.user.id;
+    const range = resolveRange(c.req.query('range'));
     // The household's day, not UTC's: at 23:30 in Denver it is still today, and a
     // snapshot written tonight must show up as today rather than as tomorrow's.
     const today = householdDay();
@@ -92,41 +93,28 @@ netWorthRouter.get('/', async (req: Request, res: Response) => {
 
     const current = currentTotals(accounts);
 
-    // One query for every snapshot of these accounts, oldest first.
-    const snapshots: SnapshotRow[] =
-      accounts.length === 0
-        ? []
-        : await prisma.balanceSnapshot.findMany({
-            where: {
-              accountId: { in: accounts.map((account) => account.id) },
-              date: { lte: today },
-            },
-            orderBy: { date: 'asc' },
-            select: { accountId: true, date: true, balance: true },
-          });
+    const ids = accounts.map((account) => account.id);
+    const start = range === 'all' ? null : addDays(today, -RANGE_DAYS[range]);
 
-    // History from before the first snapshot is worked back from the transactions.
-    // shortcut: reads every settled row for these accounts; fine for a household, add a date floor if it grows past ~100k rows.
-    const transactions =
-      snapshots.length === 0
-        ? []
-        : await prisma.transaction.findMany({
-            where: {
-              accountId: { in: accounts.map((account) => account.id) },
-              pending: false,
-              date: { lte: today },
-            },
-            select: { accountId: true, date: true, amount: true },
-          });
-    const estimated = estimateEarlierBalances(accounts, snapshots, transactions);
+    // The balances inside the range, plus the last one before it that the first day carries forward.
+    const [snapshots, firstDays] = await Promise.all([loadSnapshots(ids, start, today), loadFirstDays(ids)]);
+
+    // History from before an account's first snapshot is worked back from its transactions. A range
+    // that starts after every first snapshot never shows any of it, so there it is only checked for.
+    const showsEstimates =
+      start === null || firstDays.some((first) => first.date.getTime() > start.getTime());
+    const estimated = showsEstimates
+      ? estimateEarlierBalances(accounts, firstDays, await loadDailyTotals(ids, today))
+      : { rows: [], until: (await hasEarlierTransactions(ids, today)) ? formatDateOnly(earliest(firstDays)) : null };
+
     const points = buildPoints(
       accounts,
-      [...estimated.rows, ...snapshots].sort((a, b) => a.date.getTime() - b.date.getTime()),
+      [...estimated.rows, ...snapshots],
       range,
       today
     );
 
-    res.json({
+    return c.json({
       current,
       change: buildChange(current.netWorth, points),
       points,
@@ -143,9 +131,67 @@ netWorthRouter.get('/', async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     console.error('Error fetching net worth:', error);
-    res.status(500).json({ error: 'Failed to fetch net worth' });
+    return c.json({ error: 'Failed to fetch net worth' }, 500);
   }
 });
+
+// --- Queries --------------------------------------------------------------
+
+/** Postgres sends days as "days since 1970": far cheaper to read and compare than date text. */
+const day = (number: number) => new Date(number * DAY_MS);
+const toSnapshots = (rows: Array<{ accountId: string; day: number; balance: number }>): SnapshotRow[] =>
+  rows.map((row) => ({ accountId: row.accountId, date: day(row.day), balance: row.balance }));
+const earliest = (rows: SnapshotRow[]) =>
+  new Date(rows.reduce((min, row) => Math.min(min, row.date.getTime()), Infinity));
+/** An id list as one parameter; ids are never written into the SQL text. */
+const idList = (ids: string[]) => JSON.stringify(ids);
+
+async function loadSnapshots(ids: string[], start: Date | null, today: Date): Promise<SnapshotRow[]> {
+  const from = start === null ? '0001-01-01' : formatDateOnly(start);
+  return toSnapshots(await sql`
+    WITH ids AS (SELECT json_array_elements_text(${idList(ids)}::text::json) AS id)
+    SELECT s."accountId", (s.date - '1970-01-01'::date) AS day, s.balance
+    FROM ids JOIN balance_snapshots s ON s."accountId" = ids.id
+    WHERE s.date <= ${formatDateOnly(today)}::text::date
+      AND s.date >= coalesce(
+        (SELECT max(p.date) FROM balance_snapshots p
+         WHERE p."accountId" = ids.id AND p.date <= ${from}::text::date),
+        ${from}::text::date)`);
+}
+
+/** Each account's first snapshot. */
+async function loadFirstDays(ids: string[]): Promise<SnapshotRow[]> {
+  return toSnapshots(await sql`
+    SELECT f."accountId", (f.date - '1970-01-01'::date) AS day, f.balance
+    FROM (SELECT json_array_elements_text(${idList(ids)}::text::json) AS id) ids
+    CROSS JOIN LATERAL (
+      SELECT * FROM balance_snapshots s WHERE s."accountId" = ids.id ORDER BY s.date LIMIT 1) f`);
+}
+
+/** Net money out per account and day, up to the account's first snapshot. */
+async function loadDailyTotals(ids: string[], today: Date) {
+  const rows: Array<{ accountId: string; day: number; amount: number }> = await sql`
+    SELECT ids.id AS "accountId", (t.date::date - '1970-01-01'::date) AS day, t.amount
+    FROM (SELECT json_array_elements_text(${idList(ids)}::text::json) AS id) ids
+    CROSS JOIN LATERAL (SELECT min(date) AS first FROM balance_snapshots WHERE "accountId" = ids.id) f
+    CROSS JOIN LATERAL (
+      SELECT date, sum(amount)::float8 AS amount FROM transactions
+      WHERE "accountId" = ids.id AND date < f.first + 1
+        AND date <= ${ts(today)}::text::timestamp AND NOT pending
+      GROUP BY date) t`;
+  return rows.map((row) => ({ accountId: row.accountId, date: day(row.day), amount: row.amount }));
+}
+
+async function hasEarlierTransactions(ids: string[], today: Date): Promise<boolean> {
+  const [row] = await sql`
+    SELECT EXISTS (
+      SELECT 1 FROM transactions t
+      WHERE t."accountId" IN (SELECT json_array_elements_text(${idList(ids)}::text::json))
+        AND NOT t.pending AND t.date <= ${ts(today)}::text::timestamp
+        AND t.date < (SELECT min(date) FROM balance_snapshots s WHERE s."accountId" = t."accountId") + 1
+    ) AS found`;
+  return row.found;
+}
 
 // --- Calculation ---------------------------------------------------------
 
@@ -188,8 +234,7 @@ function buildPoints(
 
   const start =
     range === 'all'
-      ? // snapshots are sorted oldest first, so the first row is the earliest one
-        startOfUtcDay(snapshots[0].date)
+      ? startOfUtcDay(earliest(snapshots))
       : addDays(today, -RANGE_DAYS[range]);
 
   const firstDay = start.getTime() > today.getTime() ? today : start;
@@ -216,11 +261,12 @@ function buildPoints(
   for (const snapshot of snapshots) {
     const entry = byAccountId.get(snapshot.accountId);
     if (!entry) continue;
-    entry.rows.push({ date: formatDateOnly(snapshot.date), balance: snapshot.balance });
+    entry.rows.push({ day: dayNumber(snapshot.date), balance: snapshot.balance });
   }
+  for (const entry of series) entry.rows.sort((a, b) => a.day - b.day);
 
   return days.map((day) => {
-    const dayKey = formatDateOnly(day);
+    const number = dayNumber(day);
     let assets = 0;
     let liabilities = 0;
 
@@ -228,7 +274,7 @@ function buildPoints(
       // Carry the last known value forward: advance to the newest row on or before this day.
       while (
         entry.index + 1 < entry.rows.length &&
-        entry.rows[entry.index + 1].date <= dayKey
+        entry.rows[entry.index + 1].day <= number
       ) {
         entry.index += 1;
       }
@@ -248,7 +294,7 @@ function buildPoints(
     const roundedLiabilities = roundCents(liabilities);
 
     return {
-      date: dayKey,
+      date: formatDateOnly(day),
       assets: roundedAssets,
       liabilities: roundedLiabilities,
       netWorth: roundCents(roundedAssets - roundedLiabilities),
@@ -278,21 +324,27 @@ export function estimateEarlierBalances(
   const rows: SnapshotRow[] = [];
   const held: SnapshotRow[] = [];
 
+  const byAccount = new Map<string, Array<{ date: Date; amount: number }>>();
+  for (const tx of transactions) {
+    const list = byAccount.get(tx.accountId);
+    if (list) list.push(tx);
+    else byAccount.set(tx.accountId, [tx]);
+  }
+
   for (const account of accounts) {
     const anchor = first.get(account.id);
     if (!anchor) continue;
-    const anchorDay = formatDateOnly(anchor.date);
+    const anchorDay = dayNumber(anchor.date);
 
     // Net money out per day, for days up to and including the anchor day.
-    const outByDay = new Map<string, number>();
-    for (const tx of transactions) {
-      if (tx.accountId !== account.id) continue;
-      const day = formatDateOnly(tx.date);
+    const outByDay = new Map<number, number>();
+    for (const tx of byAccount.get(account.id) ?? []) {
+      const day = dayNumber(tx.date);
       if (day > anchorDay) continue;
       outByDay.set(day, (outByDay.get(day) ?? 0) + tx.amount);
     }
 
-    const days = [...outByDay.keys()].sort().reverse();
+    const days = [...outByDay.keys()].sort((a, b) => b - a);
     if (days.length === 0) {
       held.push(anchor);
       continue;
@@ -302,21 +354,21 @@ export function estimateEarlierBalances(
     const sign = account.isLiability ? -1 : 1;
     let balance = anchor.balance;
     for (const day of days) {
-      if (day < anchorDay) rows.push({ accountId: account.id, date: new Date(`${day}T00:00:00Z`), balance: roundCents(balance) });
+      if (day < anchorDay) rows.push({ accountId: account.id, date: new Date(day * DAY_MS), balance: roundCents(balance) });
       balance += sign * (outByDay.get(day) ?? 0);
     }
-    const before = addDays(new Date(`${days[days.length - 1]}T00:00:00Z`), -1);
+    const before = new Date((days[days.length - 1] - 1) * DAY_MS);
     rows.push({ accountId: account.id, date: before, balance: roundCents(balance) });
   }
 
   if (rows.length === 0) return { rows, until: null };
 
-  const start = rows.reduce((min, row) => (row.date < min ? row.date : min), rows[0].date);
+  const start = earliest(rows);
   for (const anchor of held) {
     if (anchor.date > start) rows.push({ accountId: anchor.accountId, date: start, balance: anchor.balance });
   }
 
-  const until = [...first.values()].reduce((min, row) => (row.date < min ? row.date : min), [...first.values()][0].date);
+  const until = earliest([...first.values()]);
   return { rows, until: formatDateOnly(until) };
 }
 
@@ -358,6 +410,11 @@ function startOfUtcDay(now: Date = new Date()): Date {
 
 function addDays(day: Date, days: number): Date {
   return new Date(day.getTime() + days * DAY_MS);
+}
+
+/** Whole days since 1970-01-01, UTC. */
+function dayNumber(date: Date): number {
+  return Math.floor(date.getTime() / DAY_MS);
 }
 
 function formatDateOnly(date: Date): string {

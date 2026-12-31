@@ -6,6 +6,7 @@
 // the apply list are computed in memory over that user's rows instead of in SQL.
 
 import { prisma } from '../lib/prisma';
+import { sql } from '../lib/db';
 import { CATEGORIES } from './categories';
 import { ruleMatches, type CategorizeInput, type RuleLike } from './categorizer';
 import type { Prisma, Rule } from '../../prisma/generated/prisma';
@@ -64,17 +65,6 @@ export interface ApplyResult {
 }
 
 export type RuleWithMatchCount = Rule & { matchCount: number };
-
-const MATCHABLE_SELECT = {
-  id: true,
-  name: true,
-  merchantName: true,
-  amount: true,
-  accountId: true,
-  date: true,
-  primaryCategory: true,
-  categorySource: true,
-} as const;
 
 /**
  * Validates a rule draft for both create and update.
@@ -224,15 +214,29 @@ export function countMatches(rule: RuleFields | RuleLike, transactions: Matchabl
 export class RuleService {
   /** The user's rules, highest priority first, each with the number of rows it matches today. */
   static async list(userId: string): Promise<RuleWithMatchCount[]> {
-    const [rules, transactions] = await Promise.all([
-      prisma.rule.findMany({
-        where: { userId },
-        orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
-      }),
-      this.matchableTransactions(userId),
-    ]);
+    const rules = await prisma.rule.findMany({
+      where: { userId },
+      orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
+    });
+    if (rules.length === 0) return [];
 
-    return rules.map((rule) => ({ ...rule, matchCount: countMatches(rule, transactions) }));
+    // Most rows repeat the same few hundred descriptions, so each distinct one is checked once
+    // and counted by how many rows carry it. Amounts and accounts split the groups further only
+    // when some rule actually looks at them.
+    const byAmount = rules.some((rule) => rule.matchAmountMin !== null || rule.matchAmountMax !== null);
+    const byAccount = rules.some((rule) => rule.matchAccountId !== null);
+    const groups: Array<{ merchantName: string | null; name: string; amount: number; accountId: string; count: number }> =
+      await sql.unsafe(
+        `SELECT "merchantName", name, ${byAmount ? 'abs(amount)' : '0::float8'} AS amount,
+           ${byAccount ? '"accountId"' : `''`} AS "accountId", count(*)::int AS count
+         FROM transactions WHERE "userId" = $1 GROUP BY 1, 2, 3, 4`,
+        [userId]
+      );
+
+    return rules.map((rule) => ({
+      ...rule,
+      matchCount: groups.reduce((sum, group) => sum + (ruleMatches(rule, group) ? group.count : 0), 0),
+    }));
   }
 
   /** A dry run: how many rows a draft would touch, and up to ten of them. Nothing is written. */
@@ -353,12 +357,13 @@ export class RuleService {
     return { status: 'created', rule, matchCount: countMatches(rule, transactions) };
   }
 
-  private static matchableTransactions(userId: string): Promise<MatchableTransaction[]> {
-    return prisma.transaction.findMany({
-      where: { userId },
-      select: MATCHABLE_SELECT,
-      orderBy: { date: 'desc' },
-    });
+  private static async matchableTransactions(userId: string): Promise<MatchableTransaction[]> {
+    const rows: Array<Omit<MatchableTransaction, 'date'> & { date: string }> = await sql`
+      SELECT id, name, "merchantName", amount, "accountId", "primaryCategory",
+        "categorySource"::text AS "categorySource", to_char(date, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS date
+      FROM transactions WHERE "userId" = ${userId}
+      ORDER BY transactions.date DESC, id DESC`;
+    return rows.map((row) => ({ ...row, date: new Date(row.date) }));
   }
 }
 

@@ -33,7 +33,7 @@ mock.module('../../services/emailService', () => ({
 }));
 
 // Bun hoists mock.module above the imports, so the app below already uses the fakes.
-import { app } from '../../index';
+import { app } from '../testApp';
 import { prisma } from '../../lib/prisma';
 import { monthKey } from '../../services/budgetSyncService';
 

@@ -1,12 +1,13 @@
-import { Router, Request, Response } from 'express';
+import { createRouter } from '../http/types';
 import { prisma } from '../lib/prisma';
 import { authenticateToken } from '../middleware/auth';
+import { responseCache } from '../http/cache';
 import { RecurringService, monthlyEquivalent } from '../services/recurringService';
 import type { RecurringSeries } from '../../prisma/generated/prisma';
 
-const router = Router();
+const router = createRouter();
 
-router.use(authenticateToken);
+router.use('*', authenticateToken, responseCache);
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -60,43 +61,43 @@ async function buildPayload(userId: string) {
 }
 
 // GET /api/recurring - the stored series, the monthly total, and the next 30 days
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', async (c) => {
   try {
-    res.json(await buildPayload(req.user!.id));
+    return c.json(await buildPayload(c.var.user.id));
   } catch (error: any) {
     console.error('Error fetching recurring series:', error);
-    res.status(500).json({ error: 'Failed to fetch recurring charges' });
+    return c.json({ error: 'Failed to fetch recurring charges' }, 500);
   }
 });
 
 // POST /api/recurring/refresh - detect again now (the nightly cron does the same)
-router.post('/refresh', async (req: Request, res: Response) => {
+router.post('/refresh', async (c) => {
   try {
-    const userId = req.user!.id;
+    const userId = c.var.user.id;
     await RecurringService.refreshForUser(userId);
-    res.json(await buildPayload(userId));
+    return c.json(await buildPayload(userId));
   } catch (error: any) {
     console.error('Error refreshing recurring series:', error);
-    res.status(500).json({ error: 'Failed to refresh recurring charges' });
+    return c.json({ error: 'Failed to refresh recurring charges' }, 500);
   }
 });
 
 // PATCH /api/recurring/:id - ignore or restore one series
-router.patch('/:id', async (req: Request, res: Response) => {
+router.patch('/:id', async (c) => {
   try {
-    const userId = req.user!.id;
-    const { id } = req.params;
-    const { status } = req.body ?? {};
+    const userId = c.var.user.id;
+    const { id } = c.req.param();
+    const { status } = c.var.body ?? {};
 
     if (status !== 'ACTIVE' && status !== 'IGNORED') {
-      return res.status(400).json({ error: 'status must be ACTIVE or IGNORED' });
+      return c.json({ error: 'status must be ACTIVE or IGNORED' }, 400);
     }
 
     // Scoped by userId: another user's id is a 404, not a 403 (it does not exist for this caller).
     const existing = await prisma.recurringSeries.findFirst({ where: { id, userId } });
 
     if (!existing) {
-      return res.status(404).json({ error: 'Recurring series not found' });
+      return c.json({ error: 'Recurring series not found' }, 404);
     }
 
     const updated = await prisma.recurringSeries.update({
@@ -104,10 +105,10 @@ router.patch('/:id', async (req: Request, res: Response) => {
       data: { status },
     });
 
-    res.json({ series: toPayloadSeries(updated) });
+    return c.json({ series: toPayloadSeries(updated) });
   } catch (error: any) {
     console.error('Error updating recurring series:', error);
-    res.status(500).json({ error: 'Failed to update recurring series' });
+    return c.json({ error: 'Failed to update recurring series' }, 500);
   }
 });
 

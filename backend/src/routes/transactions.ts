@@ -1,13 +1,16 @@
-import { Router, Request, Response } from 'express';
+import { createRouter } from '../http/types';
 import { prisma } from '../lib/prisma';
+import { sql, ts } from '../lib/db';
 import { authenticateToken } from '../middleware/auth';
+import { responseCache } from '../http/cache';
 import { TransactionSyncService } from '../services/transactionSyncService';
 import { CATEGORIES } from '../services/categories';
-import { COUNTED, cents } from '../services/analyticsService';
+import { cents, monthsAgo } from '../services/analyticsService';
 import { cleanMerchantName } from '../services/merchantNames';
+import { listTransactions } from '../services/transactionQueries';
 
-const router = Router();
-router.use(authenticateToken);
+const router = createRouter();
+router.use('*', authenticateToken, responseCache);
 
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 200;
@@ -33,9 +36,9 @@ const isCategory = (value: unknown): value is string =>
  * default (`transfers=exclude|only` changes that). The list is for browsing, so
  * the money totals in `summary` still never count transfers or hidden rows.
  */
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', async (c) => {
   try {
-    const userId = req.user!.id;
+    const userId = c.var.user.id;
     const {
       page = '1',
       limit = String(DEFAULT_PAGE_SIZE),
@@ -50,133 +53,28 @@ router.get('/', async (req: Request, res: Response) => {
       reviewed,
       includeHidden,
       transfers,
-    } = req.query;
+    } = c.req.query();
 
     const pageNum = positiveInt(page, 1);
     const limitNum = Math.min(positiveInt(limit, DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE);
-    const skip = (pageNum - 1) * limitNum;
 
-    // Build where clause
-    const where: any = { userId };
-
-    if (reviewed === 'true') where.reviewed = true;
-    else if (reviewed === 'false') where.reviewed = false;
-
-    if (includeHidden !== 'true') where.hidden = false;
-
-    if (transfers === 'exclude') where.isTransfer = false;
-    else if (transfers === 'only') where.isTransfer = true;
-
-    if (category) {
-      where.primaryCategory = category as string;
-    }
-
-    if (accountId) {
-      where.accountId = accountId as string;
-    }
-
-    if (search && String(search).trim()) {
-      const term = String(search).trim();
-      where.OR = [
-        { name: { contains: term, mode: 'insensitive' } },
-        { merchantName: { contains: term, mode: 'insensitive' } },
-        { merchantDisplay: { contains: term, mode: 'insensitive' } },
-        { notes: { contains: term, mode: 'insensitive' } },
-      ];
-    }
-
-    if (dateFrom || dateTo) {
-      where.date = {};
-      if (dateFrom) where.date.gte = new Date(dateFrom as string);
-      if (dateTo) where.date.lte = new Date(dateTo as string);
-    }
-
-    if (amountMin || amountMax) {
-      where.amount = {};
-      if (amountMin) where.amount.gte = parseFloat(amountMin as string);
-      if (amountMax) where.amount.lte = parseFloat(amountMax as string);
-    }
-
-    if (type === 'income') {
-      where.amount = { ...where.amount, lt: 0 };
-    } else if (type === 'expense') {
-      where.amount = { ...where.amount, gt: 0 };
-    }
-
-    // Get transactions with account info
-    const [transactions, totalCount] = await Promise.all([
-      prisma.transaction.findMany({
-        where,
-        include: {
-          account: {
-            select: {
-              id: true,
-              name: true,
-              type: true,
-              subtype: true,
-              mask: true,
-            },
-          },
-        },
-        orderBy: { date: 'desc' },
-        skip,
-        take: limitNum,
-      }),
-      prisma.transaction.count({ where }),
-    ]);
-
-    // Calculate summary stats for the filtered results.
-    // The summary is money totals, so transfers and hidden rows never count (H6); the
-    // transaction list above still returns them. The amount type filter is combined with
-    // AND so it does not replace an amountMin/amountMax range.
-    const summaryStats = await prisma.transaction.aggregate({
-      where: { AND: [where, COUNTED] },
-      _sum: {
-        amount: true,
-      },
-      _count: {
-        id: true,
-      },
-    });
-
-    const totalAmount = cents(summaryStats._sum.amount || 0);
-    const income = await prisma.transaction.aggregate({
-      where: { AND: [where, COUNTED, { amount: { lt: 0 } }] },
-      _sum: { amount: true },
-      _count: { id: true },
-    });
-
-    const expenses = await prisma.transaction.aggregate({
-      where: { AND: [where, COUNTED, { amount: { gt: 0 } }] },
-      _sum: { amount: true },
-      _count: { id: true },
-    });
-
-    const incomeTotal = cents(Math.abs(income._sum.amount || 0));
-    const expenseTotal = cents(expenses._sum.amount || 0);
-
-    res.json({
-      transactions,
-      pagination: {
-        currentPage: pageNum,
-        totalPages: Math.ceil(totalCount / limitNum),
-        totalCount,
-        hasNext: skip + limitNum < totalCount,
-        hasPrev: pageNum > 1,
-      },
-      summary: {
-        totalTransactions: summaryStats._count.id || 0,
-        totalAmount,
-        income: incomeTotal,
-        incomeCount: income._count.id,
-        expenses: expenseTotal,
-        expenseCount: expenses._count.id,
-        netAmount: cents(incomeTotal - expenseTotal),
-      },
-    });
+    return c.json(await listTransactions({
+      userId,
+      category: category || undefined,
+      accountId: accountId || undefined,
+      search: search?.trim() || undefined,
+      dateFrom: dateFrom ? new Date(dateFrom) : undefined,
+      dateTo: dateTo ? new Date(dateTo) : undefined,
+      amountMin: amountMin ? parseFloat(amountMin) : undefined,
+      amountMax: amountMax ? parseFloat(amountMax) : undefined,
+      type,
+      reviewed: reviewed === 'true' ? true : reviewed === 'false' ? false : undefined,
+      includeHidden: includeHidden === 'true',
+      transfers,
+    }, pageNum, limitNum));
   } catch (error: any) {
     console.error('Error fetching transactions:', error);
-    res.status(500).json({ error: 'Failed to fetch transactions' });
+    return c.json({ error: 'Failed to fetch transactions' }, 500);
   }
 });
 
@@ -184,17 +82,17 @@ router.get('/', async (req: Request, res: Response) => {
  * GET /api/transactions/review-count
  * How many rows the review queue still has (not reviewed, not hidden).
  */
-router.get('/review-count', async (req: Request, res: Response) => {
+router.get('/review-count', async (c) => {
   try {
-    const userId = req.user!.id;
-    const count = await prisma.transaction.count({
-      where: { userId, reviewed: false, hidden: false },
-    });
+    const userId = c.var.user.id;
+    const [{ count }] = await sql`
+      SELECT count(*)::int AS count FROM transactions
+      WHERE "userId" = ${userId} AND reviewed = false AND hidden = false`;
 
-    res.json({ count });
+    return c.json({ count });
   } catch (error: any) {
     console.error('Error counting transactions to review:', error);
-    res.status(500).json({ error: 'Failed to count transactions to review' });
+    return c.json({ error: 'Failed to count transactions to review' }, 500);
   }
 });
 
@@ -202,50 +100,24 @@ router.get('/review-count', async (req: Request, res: Response) => {
  * GET /api/transactions/categories
  * Get spending by category (cached)
  */
-router.get('/categories', async (req: Request, res: Response) => {
+router.get('/categories', async (c) => {
   try {
-    const userId = req.user!.id;
-    const { dateFrom, dateTo } = req.query;
+    const userId = c.var.user.id;
+    const { dateFrom, dateTo } = c.req.query();
 
-    const where: any = {
-      userId,
-      ...COUNTED,
-      amount: { gt: 0 }, // Only expenses
-      primaryCategory: { not: null },
-    };
+    const rows: Array<{ category: string; amount: number; transactionCount: number }> = await sql`
+      SELECT "primaryCategory" AS category, sum(amount)::float8 AS amount, count(*)::int AS "transactionCount"
+      FROM transactions
+      WHERE "userId" = ${userId} AND "isTransfer" = false AND hidden = false
+        AND amount > 0 AND "primaryCategory" IS NOT NULL
+        AND date >= ${dateFrom ? ts(new Date(dateFrom)) : '-infinity'}::text::timestamp
+        AND date <= ${dateTo ? ts(new Date(dateTo)) : 'infinity'}::text::timestamp
+      GROUP BY 1 ORDER BY 2 DESC, 1`;
 
-    if (dateFrom || dateTo) {
-      where.date = {};
-      if (dateFrom) where.date.gte = new Date(dateFrom as string);
-      if (dateTo) where.date.lte = new Date(dateTo as string);
-    }
-
-    const categorySpending = await prisma.transaction.groupBy({
-      by: ['primaryCategory'],
-      where,
-      _sum: {
-        amount: true,
-      },
-      _count: {
-        id: true,
-      },
-      orderBy: {
-        _sum: {
-          amount: 'desc',
-        },
-      },
-    });
-
-    const result = categorySpending.map(item => ({
-      category: item.primaryCategory,
-      amount: cents(item._sum.amount || 0),
-      transactionCount: item._count.id,
-    }));
-
-    res.json(result);
+    return c.json(rows.map((row) => ({ ...row, amount: cents(row.amount) })));
   } catch (error: any) {
     console.error('Error fetching categories:', error);
-    res.status(500).json({ error: 'Failed to fetch categories' });
+    return c.json({ error: 'Failed to fetch categories' }, 500);
   }
 });
 
@@ -253,42 +125,38 @@ router.get('/categories', async (req: Request, res: Response) => {
  * GET /api/transactions/monthly-trends
  * Get monthly income vs expenses trends
  */
-router.get('/monthly-trends', async (req: Request, res: Response) => {
+router.get('/monthly-trends', async (c) => {
   try {
-    const userId = req.user!.id;
-    const { months = '12' } = req.query;
+    const userId = c.var.user.id;
+    const { months = '12' } = c.req.query();
 
     const monthsBack = parseInt(months as string);
-    const startDate = new Date();
-    startDate.setMonth(startDate.getMonth() - monthsBack);
+    const startDate = monthsAgo(monthsBack);
 
-    // Get monthly aggregated data using raw SQL for better performance.
-    // Transfers and hidden rows are excluded here so they never look like income or expenses.
-    const monthlyData = await prisma.$queryRaw`
-      SELECT 
-        DATE_TRUNC('month', date) as month,
-        SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) as expenses,
-        SUM(CASE WHEN amount < 0 THEN ABS(amount) ELSE 0 END) as income,
-        COUNT(*) as transaction_count
-      FROM transactions 
-      WHERE "userId" = ${userId} AND date >= ${startDate}
-        AND "isTransfer" = false AND "hidden" = false
-      GROUP BY DATE_TRUNC('month', date)
-      ORDER BY month ASC
-    `;
+    // Transfers and hidden rows are excluded so they never look like income or expenses.
+    const rows: Array<{ month: string; expenses: number; income: number; count: number }> = await sql`
+      SELECT date_trunc('month', date)::date::text AS month,
+        coalesce(sum(amount) FILTER (WHERE amount > 0), 0)::float8 AS expenses,
+        coalesce(-sum(amount) FILTER (WHERE amount < 0), 0)::float8 AS income,
+        count(*)::int AS count
+      FROM transactions
+      WHERE "userId" = ${userId} AND date >= ${ts(startDate)}::timestamp
+        AND "isTransfer" = false AND hidden = false
+      GROUP BY date_trunc('month', date)
+      ORDER BY 1`;
 
-    const formattedData = (monthlyData as any[]).map(item => ({
-      month: new Date(item.month).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }),
-      expenses: cents(parseFloat(item.expenses) || 0),
-      income: cents(parseFloat(item.income) || 0),
-      transactionCount: parseInt(item.transaction_count),
-      netAmount: cents((parseFloat(item.income) || 0) - (parseFloat(item.expenses) || 0)),
+    const formattedData = rows.map((row) => ({
+      month: new Date(`${row.month}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+      expenses: cents(row.expenses),
+      income: cents(row.income),
+      transactionCount: row.count,
+      netAmount: cents(row.income - row.expenses),
     }));
 
-    res.json(formattedData);
+    return c.json(formattedData);
   } catch (error: any) {
     console.error('Error fetching monthly trends:', error);
-    res.status(500).json({ error: 'Failed to fetch monthly trends' });
+    return c.json({ error: 'Failed to fetch monthly trends' }, 500);
   }
 });
 
@@ -297,10 +165,10 @@ router.get('/monthly-trends', async (req: Request, res: Response) => {
  * Body: { force?: boolean }
  * Starts a background sync and returns at once; the client polls /sync-status.
  */
-router.post('/sync', async (req: Request, res: Response) => {
+router.post('/sync', async (c) => {
   try {
-    const userId = req.user!.id;
-    const force = Boolean(req.body?.force);
+    const userId = c.var.user.id;
+    const force = Boolean(c.var.body?.force);
 
     // One run per user at a time: a second click must not start a parallel pull.
     const syncing = await prisma.plaidItem.count({
@@ -308,10 +176,10 @@ router.post('/sync', async (req: Request, res: Response) => {
     });
 
     if (syncing > 0) {
-      return res.status(409).json({
+      return c.json({
         error: 'Sync already in progress',
         status: 'SYNCING',
-      });
+      }, 409);
     }
 
     const syncPromise = force
@@ -323,13 +191,13 @@ router.post('/sync', async (req: Request, res: Response) => {
       console.error(`Background sync failed for user ${userId}:`, error);
     });
 
-    res.json({
+    return c.json({
       message: 'Sync started',
       status: 'SYNCING',
     });
   } catch (error: any) {
     console.error('Error starting sync:', error);
-    res.status(500).json({ error: 'Failed to start sync' });
+    return c.json({ error: 'Failed to start sync' }, 500);
   }
 });
 
@@ -337,14 +205,14 @@ router.post('/sync', async (req: Request, res: Response) => {
  * GET /api/transactions/sync-status
  * Get current sync status
  */
-router.get('/sync-status', async (req: Request, res: Response) => {
+router.get('/sync-status', async (c) => {
   try {
-    const userId = req.user!.id;
+    const userId = c.var.user.id;
     const status = await TransactionSyncService.getSyncStatus(userId);
-    res.json(status);
+    return c.json(status);
   } catch (error: any) {
     console.error('Error fetching sync status:', error);
-    res.status(500).json({ error: 'Failed to fetch sync status' });
+    return c.json({ error: 'Failed to fetch sync status' }, 500);
   }
 });
 
@@ -356,10 +224,10 @@ router.get('/sync-status', async (req: Request, res: Response) => {
  * marks the category as the user's own so a later sync never overwrites it (H8).
  * Registered before PUT /:id so "bulk" is not read as an id.
  */
-router.put('/bulk', async (req: Request, res: Response) => {
+router.put('/bulk', async (c) => {
   try {
-    const userId = req.user!.id;
-    const { ids, category, reviewed, hidden, isTransfer } = req.body ?? {};
+    const userId = c.var.user.id;
+    const { ids, category, reviewed, hidden, isTransfer } = c.var.body ?? {};
 
     if (
       !Array.isArray(ids) ||
@@ -367,9 +235,9 @@ router.put('/bulk', async (req: Request, res: Response) => {
       ids.length > MAX_BULK_IDS ||
       ids.some(id => typeof id !== 'string' || id.trim() === '')
     ) {
-      return res.status(400).json({
+      return c.json({
         error: `ids must be an array of 1 to ${MAX_BULK_IDS} transaction ids`,
-      });
+      }, 400);
     }
 
     const uniqueIds = Array.from(new Set(ids as string[]));
@@ -377,7 +245,7 @@ router.put('/bulk', async (req: Request, res: Response) => {
 
     if (category !== undefined) {
       if (!isCategory(category)) {
-        return res.status(400).json({ error: 'Unknown category' });
+        return c.json({ error: 'Unknown category' }, 400);
       }
       data.primaryCategory = category;
       data.categorySource = 'USER';
@@ -392,13 +260,13 @@ router.put('/bulk', async (req: Request, res: Response) => {
     for (const [field, value] of flags) {
       if (value === undefined) continue;
       if (!isBoolean(value)) {
-        return res.status(400).json({ error: `${field} must be true or false` });
+        return c.json({ error: `${field} must be true or false` }, 400);
       }
       data[field] = value;
     }
 
     if (Object.keys(data).length === 0) {
-      return res.status(400).json({ error: 'Nothing to update' });
+      return c.json({ error: 'Nothing to update' }, 400);
     }
 
     const owned = await prisma.transaction.count({
@@ -406,9 +274,9 @@ router.put('/bulk', async (req: Request, res: Response) => {
     });
 
     if (owned !== uniqueIds.length) {
-      return res.status(403).json({
+      return c.json({
         error: 'One or more transactions do not belong to you',
-      });
+      }, 403);
     }
 
     const result = await prisma.transaction.updateMany({
@@ -416,10 +284,10 @@ router.put('/bulk', async (req: Request, res: Response) => {
       data,
     });
 
-    res.json({ updated: result.count });
+    return c.json({ updated: result.count });
   } catch (error: any) {
     console.error('Error bulk updating transactions:', error);
-    res.status(500).json({ error: 'Failed to update transactions' });
+    return c.json({ error: 'Failed to update transactions' }, 500);
   }
 });
 
@@ -431,9 +299,9 @@ router.put('/bulk', async (req: Request, res: Response) => {
  * it and the user never set one) are touched, so running it twice changes nothing the second
  * time and a name the household chose is never replaced. Registered before the `/:id` routes.
  */
-router.post('/clean-names', async (req: Request, res: Response) => {
+router.post('/clean-names', async (c) => {
   try {
-    const userId = req.user!.id;
+    const userId = c.var.user.id;
 
     const rows = await prisma.transaction.findMany({
       where: { userId, merchantName: null, merchantDisplay: null },
@@ -454,10 +322,10 @@ router.post('/clean-names', async (req: Request, res: Response) => {
       updated++;
     }
 
-    res.json({ updated });
+    return c.json({ updated });
   } catch (error: any) {
     console.error('Error cleaning merchant names:', error);
-    res.status(500).json({ error: 'Failed to clean merchant names' });
+    return c.json({ error: 'Failed to clean merchant names' }, 500);
   }
 });
 
@@ -465,18 +333,18 @@ router.post('/clean-names', async (req: Request, res: Response) => {
  * PUT /api/transactions/:id/category
  * Update transaction category and learn from correction
  */
-router.put('/:id/category', async (req: Request, res: Response) => {
+router.put('/:id/category', async (c) => {
   try {
-    const { id } = req.params;
-    const { category } = req.body;
-    const userId = req.user!.id;
+    const { id } = c.req.param();
+    const { category } = c.var.body;
+    const userId = c.var.user.id;
 
     if (!category) {
-      return res.status(400).json({ error: 'Category is required' });
+      return c.json({ error: 'Category is required' }, 400);
     }
 
     if (!isCategory(category)) {
-      return res.status(400).json({ error: 'Unknown category' });
+      return c.json({ error: 'Unknown category' }, 400);
     }
 
     // Verify transaction belongs to user
@@ -485,7 +353,7 @@ router.put('/:id/category', async (req: Request, res: Response) => {
     });
 
     if (!transaction) {
-      return res.status(404).json({ error: 'Transaction not found' });
+      return c.json({ error: 'Transaction not found' }, 404);
     }
 
     // Update transaction category. Correcting a category makes the user the owner of it,
@@ -495,7 +363,7 @@ router.put('/:id/category', async (req: Request, res: Response) => {
       data: { primaryCategory: category, categorySource: 'USER' },
     });
 
-    res.json({
+    return c.json({
       success: true,
       transaction: {
         id: updatedTransaction.id,
@@ -504,7 +372,7 @@ router.put('/:id/category', async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     console.error('Error updating transaction category:', error);
-    res.status(500).json({ error: 'Failed to update transaction category' });
+    return c.json({ error: 'Failed to update transaction category' }, 500);
   }
 });
 
@@ -512,20 +380,20 @@ router.put('/:id/category', async (req: Request, res: Response) => {
  * PUT /api/transactions/:id/notes
  * Update transaction notes
  */
-router.put('/:id/notes', async (req: Request, res: Response) => {
+router.put('/:id/notes', async (c) => {
   try {
-    const { id } = req.params;
-    const { notes } = req.body;
-    const userId = req.user!.id;
+    const { id } = c.req.param();
+    const { notes } = c.var.body;
+    const userId = c.var.user.id;
 
     if (notes !== undefined && notes !== null && typeof notes !== 'string') {
-      return res.status(400).json({ error: 'Notes must be text' });
+      return c.json({ error: 'Notes must be text' }, 400);
     }
 
     if (typeof notes === 'string' && notes.length > NOTES_MAX_LENGTH) {
-      return res.status(400).json({
+      return c.json({
         error: `Notes must be ${NOTES_MAX_LENGTH} characters or fewer`,
-      });
+      }, 400);
     }
 
     // Verify transaction belongs to user
@@ -534,7 +402,7 @@ router.put('/:id/notes', async (req: Request, res: Response) => {
     });
 
     if (!transaction) {
-      return res.status(404).json({ error: 'Transaction not found' });
+      return c.json({ error: 'Transaction not found' }, 404);
     }
 
     // Update transaction notes
@@ -543,7 +411,7 @@ router.put('/:id/notes', async (req: Request, res: Response) => {
       data: { notes: notes || null },
     });
 
-    res.json({
+    return c.json({
       success: true,
       transaction: {
         id: updatedTransaction.id,
@@ -552,7 +420,7 @@ router.put('/:id/notes', async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     console.error('Error updating transaction notes:', error);
-    res.status(500).json({ error: 'Failed to update transaction notes' });
+    return c.json({ error: 'Failed to update transaction notes' }, 500);
   }
 });
 
@@ -561,11 +429,11 @@ router.put('/:id/notes', async (req: Request, res: Response) => {
  * Body: { reviewed?, hidden?, isTransfer? }
  * The row-level review/hide/transfer switches (W4.1).
  */
-router.put('/:id', async (req: Request, res: Response) => {
+router.put('/:id', async (c) => {
   try {
-    const { id } = req.params;
-    const userId = req.user!.id;
-    const { reviewed, hidden, isTransfer } = req.body ?? {};
+    const { id } = c.req.param();
+    const userId = c.var.user.id;
+    const { reviewed, hidden, isTransfer } = c.var.body ?? {};
 
     const data: any = {};
     const flags: Array<[string, unknown]> = [
@@ -577,13 +445,13 @@ router.put('/:id', async (req: Request, res: Response) => {
     for (const [field, value] of flags) {
       if (value === undefined) continue;
       if (!isBoolean(value)) {
-        return res.status(400).json({ error: `${field} must be true or false` });
+        return c.json({ error: `${field} must be true or false` }, 400);
       }
       data[field] = value;
     }
 
     if (Object.keys(data).length === 0) {
-      return res.status(400).json({ error: 'Nothing to update' });
+      return c.json({ error: 'Nothing to update' }, 400);
     }
 
     const transaction = await prisma.transaction.findFirst({
@@ -591,7 +459,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     });
 
     if (!transaction) {
-      return res.status(404).json({ error: 'Transaction not found' });
+      return c.json({ error: 'Transaction not found' }, 404);
     }
 
     const updatedTransaction = await prisma.transaction.update({
@@ -599,7 +467,7 @@ router.put('/:id', async (req: Request, res: Response) => {
       data,
     });
 
-    res.json({
+    return c.json({
       success: true,
       transaction: {
         id: updatedTransaction.id,
@@ -610,7 +478,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     console.error('Error updating transaction:', error);
-    res.status(500).json({ error: 'Failed to update transaction' });
+    return c.json({ error: 'Failed to update transaction' }, 500);
   }
 });
 
