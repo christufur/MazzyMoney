@@ -17,6 +17,7 @@ import {
 import { useAuth } from "../../contexts/AuthContext";
 import { transactionAPI } from "../../services/api";
 import { cn } from "@/lib/utils";
+import { onReviewCountChange } from "@/lib/reviewCount";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -50,9 +51,12 @@ const NAV: NavItem[] = [
 
 function useReviewCount() {
   const [count, setCount] = useState(0);
+  const [edits, setEdits] = useState(0);
   const { pathname } = useLocation();
 
-  // Refetch on navigation so the badge drops after a review session.
+  useEffect(() => onReviewCountChange(() => setEdits(value => value + 1)), []);
+
+  // Refetch on navigation and after every saved edit, so the badge matches the list beside it.
   useEffect(() => {
     let active = true;
     // Promise.resolve first: a missing or throwing API (tests, offline) must not break the page.
@@ -63,7 +67,7 @@ function useReviewCount() {
     return () => {
       active = false;
     };
-  }, [pathname]);
+  }, [pathname, edits]);
 
   return count;
 }
