@@ -4,6 +4,7 @@
 // its start month and forever after. `Budget.period` and `Budget.endDate` are
 // leftovers from the old one-shot model and are no longer read (M2).
 import { prisma } from '../lib/prisma';
+import { sql, ts } from '../lib/db';
 import { Budget } from '../../prisma/generated/prisma';
 import { BudgetAlertService } from './budgetAlertService';
 import { COUNTED, cents } from './analyticsService';
@@ -48,6 +49,9 @@ export interface BudgetMonthSnapshot {
   remaining: number;
   percentUsed: number;
 }
+
+/** Net spending by category, then by `YYYY-MM`. */
+export type SpendingTable = Map<string, Map<string, number>>;
 
 export interface BudgetHistoryPoint {
   month: string;
@@ -117,10 +121,11 @@ export class BudgetSyncService {
     });
 
     const month = this.currentMonth();
+    const table = await this.loadSpending(userId, budgets, month);
 
     const results = await Promise.allSettled(
       budgets.map(async (budget) => {
-        const snapshot = await this.budgetForMonth(budget, month);
+        const snapshot = await this.budgetForMonth(budget, month, table);
         await BudgetAlertService.evaluateBudgetAlerts(budget, snapshot, {
           userEmail: user?.email
         });
@@ -164,7 +169,11 @@ export class BudgetSyncService {
    * the budget rolls over, and 0 in the start month. Months before the start
    * month are all zeros: the budget did not exist yet.
    */
-  static async budgetForMonth(budget: Budget, month: string): Promise<BudgetMonthSnapshot> {
+  static async budgetForMonth(
+    budget: Budget,
+    month: string,
+    table?: SpendingTable
+  ): Promise<BudgetMonthSnapshot> {
     const start = this.startMonth(budget);
     if (month < start) {
       return ZERO_SNAPSHOT(month);
@@ -174,7 +183,8 @@ export class BudgetSyncService {
     // of history; anything earlier contributes 0.
     const capped = addMonths(month, -MAX_ROLLOVER_MONTHS);
     const from = capped > start ? capped : start;
-    const spending = await this.spendingByMonth(budget, from, month);
+    const spending = (table ?? (await this.loadSpending(budget.userId, [budget], month))).get(budget.category)
+      ?? new Map<string, number>();
     const budgeted = cents(budget.amount);
 
     let carry = 0;
@@ -208,7 +218,8 @@ export class BudgetSyncService {
   static async history(
     budget: Budget,
     month: string = this.currentMonth(),
-    months = 6
+    months = 6,
+    table?: SpendingTable
   ): Promise<BudgetHistoryPoint[]> {
     const first = addMonths(month, -(months - 1));
     const start = this.startMonth(budget);
@@ -216,7 +227,8 @@ export class BudgetSyncService {
     const spending =
       month < start
         ? new Map<string, number>()
-        : await this.spendingByMonth(budget, first < start ? start : first, month);
+        : (table ?? (await this.loadSpending(budget.userId, [budget], month))).get(budget.category)
+          ?? new Map<string, number>();
     const budgeted = cents(budget.amount);
 
     const points: BudgetHistoryPoint[] = [];
@@ -265,33 +277,31 @@ export class BudgetSyncService {
       addMonths(this.currentMonth(), -(SUGGESTION_MONTHS - index))
     );
 
-    const [budgets, transactions] = await Promise.all([
+    const [budgets, rows] = await Promise.all([
       prisma.budget.findMany({
         where: { userId, isActive: true },
         select: { category: true }
       }),
-      prisma.transaction.findMany({
-        where: {
-          userId,
-          ...COUNTED,
-          primaryCategory: { not: null },
-          date: { gte: monthRange(months[0]).start, lt: monthRange(months[months.length - 1]).endExclusive }
-        },
-        select: { amount: true, date: true, primaryCategory: true }
-      })
+      sql`
+        SELECT "primaryCategory" AS category, to_char(date_trunc('month', date), 'YYYY-MM') AS month,
+          sum(amount)::float8 AS amount
+        FROM transactions
+        WHERE "userId" = ${userId} AND "isTransfer" = false AND hidden = false AND "primaryCategory" IS NOT NULL
+          AND date >= ${ts(monthStart(months[0]))}::timestamp
+          AND date < ${ts(monthStart(this.currentMonth()))}::timestamp
+        GROUP BY "primaryCategory", date_trunc('month', date)
+        ORDER BY 1, 2` as Promise<Array<{ category: string; month: string; amount: number }>>
     ]);
 
     const budgeted = new Set(budgets.map(budget => budget.category));
 
     // Net per category per month, then floored at 0 the way a budget month is.
     const byCategory = new Map<string, Map<string, number>>();
-    for (const row of transactions) {
-      const category = row.primaryCategory;
-      if (!category || budgeted.has(category) || NEVER_SUGGESTED.has(category)) continue;
+    for (const { category, month, amount } of rows) {
+      if (budgeted.has(category) || NEVER_SUGGESTED.has(category)) continue;
 
       const perMonth = byCategory.get(category) ?? new Map<string, number>();
-      const key = monthKey(row.date);
-      perMonth.set(key, (perMonth.get(key) ?? 0) + row.amount);
+      perMonth.set(month, amount);
       byCategory.set(category, perMonth);
     }
 
@@ -356,32 +366,32 @@ export class BudgetSyncService {
   }
 
   /**
-   * Net spending per `YYYY-MM` for the category, from `from` through `through`
-   * inclusive, in one query.
+   * Net spending per category and month for every given budget, through `month`, in ONE query.
+   * The page, the alerts and the weekly recap each load this once instead of asking per budget.
    */
-  private static async spendingByMonth(
-    budget: Budget,
-    from: string,
-    through: string
-  ): Promise<Map<string, number>> {
-    const { start } = monthRange(from);
-    const { endExclusive } = monthRange(through);
+  static async loadSpending(userId: string, budgets: Budget[], month: string): Promise<SpendingTable> {
+    const table: SpendingTable = new Map();
+    if (budgets.length === 0) return table;
 
-    const rows = await prisma.transaction.findMany({
-      where: {
-        userId: budget.userId,
-        ...COUNTED,
-        primaryCategory: budget.category,
-        date: { gte: start, lt: endExclusive }
-      },
-      select: { amount: true, date: true }
-    });
+    const capped = addMonths(month, -MAX_ROLLOVER_MONTHS);
+    const earliest = budgets.map((budget) => this.startMonth(budget)).sort()[0];
+    const from = earliest > capped ? earliest : capped;
 
-    const byMonth = new Map<string, number>();
+    const rows: Array<{ category: string; month: string; amount: number }> = await sql`
+      SELECT category, to_char(month, 'YYYY-MM') AS month, amount FROM (
+      SELECT "primaryCategory" AS category, date_trunc('month', date) AS month, sum(amount)::float8 AS amount
+      FROM transactions
+      WHERE "userId" = ${userId} AND "isTransfer" = false AND hidden = false
+        AND date >= ${ts(monthStart(from))}::timestamp
+        AND date < ${ts(monthRange(month).endExclusive)}::timestamp
+        AND "primaryCategory" IN (SELECT json_array_elements_text(${JSON.stringify(budgets.map((b) => b.category))}::text::json))
+      GROUP BY 1, 2) m`;
+
     for (const row of rows) {
-      const key = monthKey(row.date);
-      byMonth.set(key, (byMonth.get(key) ?? 0) + row.amount);
+      const months = table.get(row.category) ?? new Map<string, number>();
+      months.set(row.month, row.amount);
+      table.set(row.category, months);
     }
-    return byMonth;
+    return table;
   }
 }

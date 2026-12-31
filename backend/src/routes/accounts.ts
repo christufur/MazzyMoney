@@ -1,10 +1,11 @@
-import { Router, Request, Response } from 'express';
+import { createRouter } from '../http/types';
 import { prisma } from '../lib/prisma';
 import { authenticateToken } from '../middleware/auth';
+import { responseCache } from '../http/cache';
 
-const accountsRouter = Router();
+const accountsRouter = createRouter();
 
-accountsRouter.use(authenticateToken);
+accountsRouter.use('*', authenticateToken, responseCache);
 
 /**
  * Kinds a manual account can have. The 401(k), cars, and the house stay manual
@@ -29,9 +30,9 @@ const NAME_MAX_LENGTH = 80;
  * All of the user's active accounts from the database (Plaid and manual).
  * No Plaid calls: W2.3 owns syncing.
  */
-accountsRouter.get('/', async (req: Request, res: Response) => {
+accountsRouter.get('/', async (c) => {
   try {
-    const userId = req.user!.id;
+    const userId = c.var.user.id;
 
     const [accounts, items] = await Promise.all([
       prisma.account.findMany({
@@ -48,7 +49,7 @@ accountsRouter.get('/', async (req: Request, res: Response) => {
     const totalBalance = accounts.reduce((sum, acc) => sum + acc.currentBalance, 0);
     const totalAvailable = accounts.reduce((sum, acc) => sum + (acc.availableBalance ?? 0), 0);
 
-    res.json({
+    return c.json({
       accounts: accounts.map(formatAccountForFrontend),
       // Kept for the current frontend (it reads `institution.name`) until W2.5 rebuilds the page.
       institution: items[0] ? { name: items[0].institutionName } : null,
@@ -61,7 +62,7 @@ accountsRouter.get('/', async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     console.error('Error fetching accounts:', error);
-    res.status(500).json({ error: 'Failed to fetch accounts' });
+    return c.json({ error: 'Failed to fetch accounts' }, 500);
   }
 });
 
@@ -70,27 +71,27 @@ accountsRouter.get('/', async (req: Request, res: Response) => {
  * Body: { name, kind, balance, isLiability? }
  * Creates a manual account and its first balance snapshot (today, UTC).
  */
-accountsRouter.post('/manual', async (req: Request, res: Response) => {
+accountsRouter.post('/manual', async (c) => {
   try {
-    const userId = req.user!.id;
-    const body = req.body ?? {};
+    const userId = c.var.user.id;
+    const body = c.var.body ?? {};
 
     const name = parseName(body.name);
     if (name === null) {
-      return res.status(400).json({ error: `Name must be 1-${NAME_MAX_LENGTH} characters` });
+      return c.json({ error: `Name must be 1-${NAME_MAX_LENGTH} characters` }, 400);
     }
 
     if (!isManualAccountKind(body.kind)) {
-      return res.status(400).json({ error: `Kind must be one of: ${MANUAL_ACCOUNT_KINDS.join(', ')}` });
+      return c.json({ error: `Kind must be one of: ${MANUAL_ACCOUNT_KINDS.join(', ')}` }, 400);
     }
     const kind = body.kind;
 
     if (!isFiniteNumber(body.balance)) {
-      return res.status(400).json({ error: 'Balance must be a number' });
+      return c.json({ error: 'Balance must be a number' }, 400);
     }
 
     if (body.isLiability !== undefined && typeof body.isLiability !== 'boolean') {
-      return res.status(400).json({ error: 'isLiability must be true or false' });
+      return c.json({ error: 'isLiability must be true or false' }, 400);
     }
     // A loan is a liability unless the user says otherwise.
     const isLiability = body.isLiability ?? kind === 'loan';
@@ -123,10 +124,10 @@ accountsRouter.post('/manual', async (req: Request, res: Response) => {
       return created;
     });
 
-    res.status(201).json({ account: formatAccountForFrontend(account) });
+    return c.json({ account: formatAccountForFrontend(account) }, 201);
   } catch (error: any) {
     console.error('Error creating manual account:', error);
-    res.status(500).json({ error: 'Failed to create manual account' });
+    return c.json({ error: 'Failed to create manual account' }, 500);
   }
 });
 
@@ -134,14 +135,14 @@ accountsRouter.post('/manual', async (req: Request, res: Response) => {
  * PUT /api/accounts/manual/:id
  * Body: { name?, kind?, isLiability? } — the balance has its own route.
  */
-accountsRouter.put('/manual/:id', async (req: Request, res: Response) => {
+accountsRouter.put('/manual/:id', async (c) => {
   try {
-    const userId = req.user!.id;
-    const body = req.body ?? {};
+    const userId = c.var.user.id;
+    const body = c.var.body ?? {};
 
-    const existing = await findManualAccount(userId, req.params.id);
+    const existing = await findManualAccount(userId, c.req.param('id'));
     if (!existing) {
-      return res.status(404).json({ error: 'MANUAL_ACCOUNT_NOT_FOUND' });
+      return c.json({ error: 'MANUAL_ACCOUNT_NOT_FOUND' }, 404);
     }
 
     const data: {
@@ -154,14 +155,14 @@ accountsRouter.put('/manual/:id', async (req: Request, res: Response) => {
     if (body.name !== undefined) {
       const name = parseName(body.name);
       if (name === null) {
-        return res.status(400).json({ error: `Name must be 1-${NAME_MAX_LENGTH} characters` });
+        return c.json({ error: `Name must be 1-${NAME_MAX_LENGTH} characters` }, 400);
       }
       data.name = name;
     }
 
     if (body.kind !== undefined) {
       if (!isManualAccountKind(body.kind)) {
-        return res.status(400).json({ error: `Kind must be one of: ${MANUAL_ACCOUNT_KINDS.join(', ')}` });
+        return c.json({ error: `Kind must be one of: ${MANUAL_ACCOUNT_KINDS.join(', ')}` }, 400);
       }
       data.type = body.kind;
       data.subtype = body.kind;
@@ -169,7 +170,7 @@ accountsRouter.put('/manual/:id', async (req: Request, res: Response) => {
 
     if (body.isLiability !== undefined) {
       if (typeof body.isLiability !== 'boolean') {
-        return res.status(400).json({ error: 'isLiability must be true or false' });
+        return c.json({ error: 'isLiability must be true or false' }, 400);
       }
       data.isLiability = body.isLiability;
     }
@@ -179,10 +180,10 @@ accountsRouter.put('/manual/:id', async (req: Request, res: Response) => {
         ? existing
         : await prisma.account.update({ where: { id: existing.id }, data });
 
-    res.json({ account: formatAccountForFrontend(account) });
+    return c.json({ account: formatAccountForFrontend(account) });
   } catch (error: any) {
     console.error('Error updating manual account:', error);
-    res.status(500).json({ error: 'Failed to update manual account' });
+    return c.json({ error: 'Failed to update manual account' }, 500);
   }
 });
 
@@ -192,18 +193,18 @@ accountsRouter.put('/manual/:id', async (req: Request, res: Response) => {
  * Today's date also updates the account balance; a past date back-fills the
  * snapshot for the net-worth chart without touching the current balance.
  */
-accountsRouter.post('/manual/:id/balance', async (req: Request, res: Response) => {
+accountsRouter.post('/manual/:id/balance', async (c) => {
   try {
-    const userId = req.user!.id;
-    const body = req.body ?? {};
+    const userId = c.var.user.id;
+    const body = c.var.body ?? {};
 
-    const existing = await findManualAccount(userId, req.params.id);
+    const existing = await findManualAccount(userId, c.req.param('id'));
     if (!existing) {
-      return res.status(404).json({ error: 'MANUAL_ACCOUNT_NOT_FOUND' });
+      return c.json({ error: 'MANUAL_ACCOUNT_NOT_FOUND' }, 404);
     }
 
     if (!isFiniteNumber(body.balance)) {
-      return res.status(400).json({ error: 'Balance must be a number' });
+      return c.json({ error: 'Balance must be a number' }, 400);
     }
 
     const today = startOfUtcDay();
@@ -212,10 +213,10 @@ accountsRouter.post('/manual/:id/balance', async (req: Request, res: Response) =
     if (body.date !== undefined) {
       const parsed = parseDateOnly(body.date);
       if (!parsed) {
-        return res.status(400).json({ error: 'Date must be a valid YYYY-MM-DD date' });
+        return c.json({ error: 'Date must be a valid YYYY-MM-DD date' }, 400);
       }
       if (parsed.getTime() > today.getTime()) {
-        return res.status(400).json({ error: 'Date cannot be in the future' });
+        return c.json({ error: 'Date cannot be in the future' }, 400);
       }
       snapshotDate = parsed;
     }
@@ -240,10 +241,10 @@ accountsRouter.post('/manual/:id/balance', async (req: Request, res: Response) =
       return updated;
     });
 
-    res.json({ account: formatAccountForFrontend(account) });
+    return c.json({ account: formatAccountForFrontend(account) });
   } catch (error: any) {
     console.error('Error updating manual account balance:', error);
-    res.status(500).json({ error: 'Failed to update manual account balance' });
+    return c.json({ error: 'Failed to update manual account balance' }, 500);
   }
 });
 
@@ -251,21 +252,21 @@ accountsRouter.post('/manual/:id/balance', async (req: Request, res: Response) =
  * DELETE /api/accounts/manual/:id
  * Only the user's own manual accounts. Snapshots cascade.
  */
-accountsRouter.delete('/manual/:id', async (req: Request, res: Response) => {
+accountsRouter.delete('/manual/:id', async (c) => {
   try {
-    const userId = req.user!.id;
+    const userId = c.var.user.id;
 
-    const existing = await findManualAccount(userId, req.params.id);
+    const existing = await findManualAccount(userId, c.req.param('id'));
     if (!existing) {
-      return res.status(404).json({ error: 'MANUAL_ACCOUNT_NOT_FOUND' });
+      return c.json({ error: 'MANUAL_ACCOUNT_NOT_FOUND' }, 404);
     }
 
     await prisma.account.delete({ where: { id: existing.id } });
 
-    res.json({ success: true });
+    return c.json({ success: true });
   } catch (error: any) {
     console.error('Error deleting manual account:', error);
-    res.status(500).json({ error: 'Failed to delete manual account' });
+    return c.json({ error: 'Failed to delete manual account' }, 500);
   }
 });
 
@@ -273,13 +274,13 @@ accountsRouter.delete('/manual/:id', async (req: Request, res: Response) => {
  * GET /api/accounts/manual/:id/history
  * Every balance snapshot, oldest first (YYYY-MM-DD).
  */
-accountsRouter.get('/manual/:id/history', async (req: Request, res: Response) => {
+accountsRouter.get('/manual/:id/history', async (c) => {
   try {
-    const userId = req.user!.id;
+    const userId = c.var.user.id;
 
-    const existing = await findManualAccount(userId, req.params.id);
+    const existing = await findManualAccount(userId, c.req.param('id'));
     if (!existing) {
-      return res.status(404).json({ error: 'MANUAL_ACCOUNT_NOT_FOUND' });
+      return c.json({ error: 'MANUAL_ACCOUNT_NOT_FOUND' }, 404);
     }
 
     const snapshots = await prisma.balanceSnapshot.findMany({
@@ -287,7 +288,7 @@ accountsRouter.get('/manual/:id/history', async (req: Request, res: Response) =>
       orderBy: { date: 'asc' },
     });
 
-    res.json({
+    return c.json({
       snapshots: snapshots.map((snapshot) => ({
         date: formatDateOnly(snapshot.date),
         balance: snapshot.balance,
@@ -295,7 +296,7 @@ accountsRouter.get('/manual/:id/history', async (req: Request, res: Response) =>
     });
   } catch (error: any) {
     console.error('Error fetching manual account history:', error);
-    res.status(500).json({ error: 'Failed to fetch manual account history' });
+    return c.json({ error: 'Failed to fetch manual account history' }, 500);
   }
 });
 

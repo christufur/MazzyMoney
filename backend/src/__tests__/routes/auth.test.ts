@@ -6,7 +6,7 @@ process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-secret';
 process.env.INVITE_CODE = 'test-invite';
 
-import { app } from '../../index';
+import { app } from '../testApp';
 import { prisma } from '../../lib/prisma';
 
 // The test database is shared with other agents, so every email is unique and cleanup is scoped.

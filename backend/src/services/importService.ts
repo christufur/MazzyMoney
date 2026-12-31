@@ -22,6 +22,7 @@ import type { Prisma } from '../../prisma/generated/prisma';
 /** The request body is capped at 6 MB in the route, so the file itself can be 5 MB. */
 export const MAX_CSV_BYTES = 5 * 1024 * 1024;
 export const MAX_DATA_ROWS = 5000;
+const MERCHANT_MAX_LENGTH = 300;
 /** How many parsed rows a dry run previews. */
 export const PREVIEW_SIZE = 5;
 const INSERT_BATCH_SIZE = 500;
@@ -370,7 +371,8 @@ function buildTransaction(
       plaidTransactionId: null,
       importHash,
       name: row.description,
-      merchantName: row.merchant,
+      // Indexed column: a Postgres index entry is limited to about 2,700 bytes.
+      merchantName: row.merchant?.slice(0, MERCHANT_MAX_LENGTH) ?? null,
       amount: row.amount,
       date: row.date,
       pending: false,

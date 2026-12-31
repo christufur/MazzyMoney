@@ -1,6 +1,6 @@
 # Deploying Mazzy Money
 
-One image, one compose file: the Express server serves the API and the built React
+One image, one compose file: a Bun server (Hono) serves the API and the built React
 app on port 8000, Postgres sits beside it, and a backup container dumps the
 database every night. Only the tailnet can reach it.
 

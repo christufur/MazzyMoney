@@ -1,93 +1,72 @@
-import { Router, Request, Response } from 'express';
+import { createRouter } from '../http/types';
 import { registerUser, loginUser, toPublicUser } from '../services/authService';
-import { prisma } from '../lib/prisma';
 import { authenticateToken } from '../middleware/auth';
 
-const router = Router();
+const router = createRouter();
 
 // POST /api/auth/register
-router.post('/register', async (req: Request, res: Response) => {
+router.post('/register', async (c) => {
   // Your implementation here
   try {
-    // extract email, password, fullName from req.body
-    const { email, password, fullName, inviteCode } = req.body ?? {};
+    // extract email, password, fullName from c.var.body
+    const { email, password, fullName, inviteCode } = c.var.body ?? {};
 
     // validating required fields
     if (!email || !password || !fullName) {
-      return res.status(400).json({ error: 'Missing required fields' });
+      return c.json({ error: 'Missing required fields' }, 400);
     }
 
     // call registerUser service
     const result = await registerUser(email, password, fullName, inviteCode);
 
-    return res.status(201).json(result);
+    return c.json(result, 201);
 
   } catch (error: any) {
     console.error('Error registering user', error);
 
     if (error.message === 'User already exists') {
-      return res.status(409).json({ error: 'User already exists' });
+      return c.json({ error: 'User already exists' }, 409);
     }
 
     if (error.message === 'Invite code required') {
-      return res.status(403).json({ error: 'Invite code required' });
+      return c.json({ error: 'Invite code required' }, 403);
     }
 
-    res.status(500).json({ error: 'Internal server error' });
+    return c.json({ error: 'Internal server error' }, 500);
   }
 });
 
 // POST /api/auth/login  
-router.post('/login', async (req: Request, res: Response) => {
+router.post('/login', async (c) => {
   // Your implementation here
   try {
-    // extract email, password from req.body
-    const { email, password } = req.body ?? {};
+    // extract email, password from c.var.body
+    const { email, password } = c.var.body ?? {};
 
     // validating required fields 
     if (!email || !password) {
-      return res.status(400).json({ error: 'Missing required fields' });
+      return c.json({ error: 'Missing required fields' }, 400);
     }
 
     //call loginUser service
     const result = await loginUser(email, password);
-    return res.json(result);
+    return c.json(result);
   } catch (error: any) {
     console.error('Error logging in user', error);
 
     if (error.message === 'Invalid credentials') {
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return c.json({ error: 'Invalid credentials' }, 401);
     }
 
     if (error.message === 'User not found') {
-      return res.status(404).json({ error: 'User not found' });
+      return c.json({ error: 'User not found' }, 404);
     }
 
-    res.status(500).json({ error: 'internal server error' })
+    return c.json({ error: 'internal server error' }, 500)
   }
 });
 
-router.get('/me', authenticateToken, async (req: Request, res: Response) => {
-  try {
-    const user = await prisma.user.findUnique({
-      where: { id: (req as any).user!.id },
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        createdAt: true
-      }
-    });
-
-    if (!user) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
-    res.json({ user: toPublicUser(user) });
-  } catch (error: any) {
-    console.error('Error fetching user data:', error);
-    res.status(500).json({ error: 'Failed to fetch user data' });
-  }
-});
+// The middleware has just loaded this user, so there is nothing left to query.
+router.get('/me', authenticateToken, (c) => c.json({ user: toPublicUser(c.var.user) }));
 
 export default router;

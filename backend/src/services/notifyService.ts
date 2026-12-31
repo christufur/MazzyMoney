@@ -352,8 +352,9 @@ export class NotifyService {
     const saved = cents(Math.abs(monthIncome._sum.amount ?? 0) - (monthExpenses._sum.amount ?? 0));
 
     const overBudget: string[] = [];
+    const table = await BudgetSyncService.loadSpending(userId, budgets, range.month);
     for (const budget of budgets) {
-      const snapshot = await BudgetSyncService.budgetForMonth(budget, range.month);
+      const snapshot = await BudgetSyncService.budgetForMonth(budget, range.month, table);
       if (snapshot.spent > snapshot.available) {
         overBudget.push(budget.category);
       }
