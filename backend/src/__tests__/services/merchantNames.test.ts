@@ -47,6 +47,7 @@ const TABLE: Array<[string, string]> = [
   // A source name that is already readable must come through untouched.
   ['Blue Bottle Coffee', 'Blue Bottle Coffee'],
   ['Transfer from savings', 'Transfer from savings'],
+  ['Deposit Home Banking / Transfer From Checking 1234', 'Transfer from checking'],
   // The one-time savings transfer the other way.
   ['Withdrawal / Transfer From Share 0070 Internet Access 10/1', 'Transfer from savings'],
   ['Withdrawal Home Banking / Internet Access 04/22/2026 11:55 828597 Zelle RUPAK DEY Ref:611200F072GM', 'Zelle Rupak Dey'],
