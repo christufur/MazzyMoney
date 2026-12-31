@@ -418,6 +418,16 @@ describe('POST /api/rules/:id/apply', () => {
     });
   });
 
+  it('flags rows filed under Transfer, but not a row whose own category it leaves alone', async () => {
+    const created = await post('/', { matchMerchant: 'BLUE BOTTLE', setCategory: 'Transfer' });
+
+    const response = await post(`/${created.body.rule.id}/apply`, {});
+    expect(response.status).toBe(200);
+
+    expect(await rowById('blue-bottle-1')).toMatchObject({ primaryCategory: 'Transfer', isTransfer: true });
+    expect(await rowById('blue-bottle-user')).toMatchObject({ primaryCategory: 'Entertainment', isTransfer: false });
+  });
+
   it('marks a row as a transfer and gives it the Transfer category', async () => {
     const created = await post('/', {
       matchMerchant: 'Online transfer',
