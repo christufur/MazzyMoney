@@ -213,10 +213,16 @@ describe('detectSeries', () => {
 });
 
 describe('monthlyEquivalent', () => {
-  it('spreads an interval over an average month', () => {
-    expect(monthlyEquivalent({ averageAmount: 100, intervalDays: 30 })).toBe(101.46);
-    expect(monthlyEquivalent({ averageAmount: 7, intervalDays: 7 })).toBe(30.44);
-    expect(monthlyEquivalent({ averageAmount: 1200, intervalDays: 365 })).toBe(100.07);
+  it('uses calendar factors for nominal cadences and falls back for other intervals', () => {
+    expect(monthlyEquivalent({ averageAmount: 1450, intervalDays: 30 })).toBe(1450);
+    expect(monthlyEquivalent({ averageAmount: 100, intervalDays: 30 })).toBe(100);
+    expect(monthlyEquivalent({ averageAmount: 7, intervalDays: 7 })).toBe(30.33);
+    expect(monthlyEquivalent({ averageAmount: 100, intervalDays: 14 })).toBe(216.67);
+    expect(monthlyEquivalent({ averageAmount: 300, intervalDays: 91 })).toBe(100);
+    expect(monthlyEquivalent({ averageAmount: 100, intervalDays: 91 })).toBe(33.33);
+    expect(monthlyEquivalent({ averageAmount: 1200, intervalDays: 365 })).toBe(100);
+    expect(monthlyEquivalent({ averageAmount: 100, intervalDays: 10 })).toBe(304.38);
+    expect(monthlyEquivalent({ averageAmount: 100, intervalDays: 0 })).toBe(0);
   });
 });
 
@@ -654,8 +660,8 @@ describe('GET /api/recurring', () => {
     expect(response.status).toBe(200);
     expect(response.body.series).toHaveLength(3);
 
-    // 100 * 30.4375 / 30 = 101.46, plus 7 * 30.4375 / 7 = 30.44. The ignored yearly bill is not included.
-    expect(response.body.monthlyTotal).toBe(10146 + 3044);
+    // 100 monthly = 100.00, plus 7 * 52 / 12 = 30.33. The ignored yearly bill is not included.
+    expect(response.body.monthlyTotal).toBe(10000 + 3033);
 
     expect(response.body.upcoming).toHaveLength(1);
     expect(response.body.upcoming[0]).toMatchObject({
@@ -663,7 +669,7 @@ describe('GET /api/recurring', () => {
       displayName: 'Netflix',
       averageAmount: 100,
       intervalDays: 30,
-      monthlyEquivalent: 101.46,
+      monthlyEquivalent: 100,
       status: 'ACTIVE',
     });
   });
@@ -727,7 +733,7 @@ describe('PATCH /api/recurring/:id', () => {
       .send({ status: 'IGNORED' });
 
     expect(ignored.status).toBe(200);
-    expect(ignored.body.series).toMatchObject({ id: row.id, status: 'IGNORED', monthlyEquivalent: 11.15 });
+    expect(ignored.body.series).toMatchObject({ id: row.id, status: 'IGNORED', monthlyEquivalent: 10.99 });
     expect((await prisma.recurringSeries.findUnique({ where: { id: row.id } }))?.status).toBe('IGNORED');
 
     const restored = await request(app)
@@ -810,7 +816,7 @@ describe('POST /api/recurring/refresh', () => {
       intervalDays: 30,
       status: 'ACTIVE',
     });
-    expect(response.body.monthlyTotal).toBe(1572);
+    expect(response.body.monthlyTotal).toBe(1549);
     // The next charge is a month after the last one, so it lands inside the 30-day window.
     expect(response.body.upcoming).toHaveLength(1);
     expect(anyPlaidCall).not.toHaveBeenCalled();

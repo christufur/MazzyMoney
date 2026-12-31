@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none">
+  <!-- Wall calendar with marked days and a paper bill resting slightly lower in front. -->
+
+  <!-- Soft ground shadow -->
+  <ellipse cx="122" cy="153" rx="88" ry="7.5" fill="#22252b" fill-opacity="0.07"/>
+
+  <!-- Wall calendar -->
+  <g>
+    <!-- Main calendar body -->
+    <rect x="30" y="30" width="134" height="106" rx="12" fill="#ffffff" stroke="#22252b" stroke-width="2.5"/>
+    <!-- Sage header bar -->
+    <path d="M31.25 42 C31.25 35.5, 36.5 31.25, 42 31.25 L152 31.25 C157.5 31.25, 162.75 35.5, 162.75 42 L162.75 58 L31.25 58 Z" fill="#4f7a6a"/>
+    <path d="M31.25 54 L162.75 54 L162.75 58 L31.25 58 Z" fill="#3d6355"/>
+    <line x1="30" y1="58" x2="164" y2="58" stroke="#22252b" stroke-width="2.5"/>
+
+    <!-- Quiet month bar centered in header -->
+    <rect x="81" y="42.5" width="32" height="5" rx="2.5" fill="#dfe8e2"/>
+
+    <!-- Punch holes + metal binding rings -->
+    <circle cx="62" cy="43" r="4.5" fill="#22252b"/>
+    <circle cx="132" cy="43" r="4.5" fill="#22252b"/>
+    <rect x="58" y="20" width="8" height="23" rx="4" fill="#f6f4ef" stroke="#22252b" stroke-width="2.5"/>
+    <rect x="128" y="20" width="8" height="23" rx="4" fill="#f6f4ef" stroke="#22252b" stroke-width="2.5"/>
+
+    <!-- Calendar grid (4 cols x 3 rows) -->
+    <!-- Row 1 -->
+    <rect x="44" y="69" width="18" height="14" rx="4" fill="#f6f4ef"/>
+    <rect x="70" y="69" width="18" height="14" rx="4" fill="#dfe8e2"/>
+    <circle cx="79" cy="76" r="3.5" fill="#4f7a6a"/>
+    <rect x="96" y="69" width="18" height="14" rx="4" fill="#f6f4ef"/>
+    <rect x="122" y="69" width="18" height="14" rx="4" fill="#f6f4ef"/>
+
+    <!-- Row 2 -->
+    <rect x="44" y="90" width="18" height="14" rx="4" fill="#f6f4ef"/>
+    <rect x="70" y="90" width="18" height="14" rx="4" fill="#f6f4ef"/>
+    <rect x="96" y="90" width="18" height="14" rx="4" fill="#f0d9cd" stroke="#a34f2c" stroke-width="2"/>
+    <circle cx="105" cy="97" r="3" fill="#a34f2c"/>
+    <rect x="122" y="90" width="18" height="14" rx="4" fill="#f6f4ef"/>
+
+    <!-- Row 3 -->
+    <rect x="44" y="111" width="18" height="14" rx="4" fill="#dfe8e2"/>
+    <circle cx="53" cy="118" r="3.5" fill="#4f7a6a"/>
+    <rect x="70" y="111" width="18" height="14" rx="4" fill="#f6f4ef"/>
+    <rect x="96" y="111" width="18" height="14" rx="4" fill="#f6f4ef"/>
+    <rect x="122" y="111" width="18" height="14" rx="4" fill="#f6f4ef"/>
+
+    <!-- Soft ambient overlap shadow behind bill onto calendar edge -->
+    <path d="M138 66 L162.75 66 L162.75 134.75 L138 134.75 Z" fill="#22252b" fill-opacity="0.06"/>
+  </g>
+
+  <!-- Paper bill overlapping lower-right of calendar -->
+  <g>
+    <path d="M140 72 C140 66.5, 144.5 62, 150 62 L200 62 C205.5 62, 210 66.5, 210 72 L210 150 L201.25 144.5 L192.5 150 L183.75 144.5 L175 150 L166.25 144.5 L157.5 150 L148.75 144.5 L140 150 Z" fill="#f6f4ef" stroke="#22252b" stroke-width="2.5" stroke-linejoin="round"/>
+
+    <!-- Terracotta header stripe -->
+    <rect x="150" y="73" width="26" height="6" rx="3" fill="#a34f2c"/>
+    <circle cx="195" cy="76" r="3" fill="#c9c4b8"/>
+
+    <!-- Bill line items -->
+    <rect x="150" y="90" width="28" height="5" rx="2.5" fill="#c9c4b8"/>
+    <rect x="186" y="90" width="14" height="5" rx="2.5" fill="#22252b"/>
+    <rect x="150" y="102" width="24" height="5" rx="2.5" fill="#c9c4b8"/>
+    <rect x="184" y="102" width="16" height="5" rx="2.5" fill="#22252b"/>
+
+    <!-- Divider & total -->
+    <line x1="150" y1="117" x2="200" y2="117" stroke="#e4e0d6" stroke-width="2"/>
+    <rect x="150" y="126" width="18" height="5" rx="2.5" fill="#c9c4b8"/>
+    <rect x="176" y="125" width="24" height="7" rx="3.5" fill="#22252b"/>
+  </g>
+</svg>

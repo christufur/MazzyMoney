@@ -20,11 +20,11 @@ interface CustomSankeyProps {
   className?: string;
 }
 
-const SAGE = "var(--sage)";
-const SAGE_TINT = "var(--sage-tint)";
+const POSITIVE = "var(--positive)";
+const POSITIVE_TINT = "var(--positive-tint)";
 const MUTED_FOREGROUND = "var(--muted-foreground)";
 const INK = "var(--foreground)";
-/** Bands are a warm muted wash, never a second color per category. */
+/** Bands are a light neutral wash, never a second color per category. */
 const BAND = "var(--border)";
 
 const finite = (value: number) => (Number.isFinite(value) ? value : 0);
@@ -37,11 +37,12 @@ const shareOf = (value: number, total: number): number | null => {
 
 /** A share already in percent, or a dash when the row has no denominator. */
 const shareLabel = (percent: number | null) => {
-  if (percent === null || !Number.isFinite(percent) || percent <= 0) return "—";
+  if (percent === null || !Number.isFinite(percent)) return "—";
+  if (percent <= 0) return "0%";
   return `${Math.round(percent)}%`;
 };
 
-/** Below 640 px the sheet has no room for a diagram, so the same numbers print as a list. */
+/** Below 640 px the card has no room for a diagram, so a compact stacked bar summarizes it. */
 const NARROW_QUERY = "(max-width: 639px)";
 
 const useNarrow = () => {
@@ -62,7 +63,7 @@ const useNarrow = () => {
   return narrow;
 };
 
-/** Cut a label to the width it may occupy, so it never runs under the edge of the sheet. */
+/** Cut a label to the width it may occupy, so it never runs under the edge of the card. */
 const fitText = (text: string, maxWidth: number, fontSize: number) => {
   const perCharacter = fontSize * 0.53;
   const room = Math.max(4, Math.floor(maxWidth / perCharacter));
@@ -82,7 +83,7 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
   const [width, setWidth] = useState(720);
   const narrow = useNarrow();
 
-  // Follow the sheet's width so the diagram fits without a sideways scroll.
+  // Follow the card's width so the diagram fits without a sideways scroll.
   useEffect(() => {
     const box = boxRef.current;
     if (!box) return;
@@ -112,24 +113,8 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
   const kept = Math.max(0, finite(savings));
   const spent = drawn.reduce((sum, flow) => sum + flow.amount, 0);
 
-  // Every path the money took, largest first, then what stayed.
-  const ranked = useMemo(() => {
-    const largest = Math.max(
-      kept,
-      drawn.reduce((max, flow) => Math.max(max, flow.amount), 0)
-    );
-    const total = finite(income) > 0 ? finite(income) : spent + kept;
-    return [
-      ...drawn.map((flow) => ({ ...flow, kind: "spend" as const })),
-      ...(kept > 0 ? [{ category: "Saved", amount: kept, kind: "saved" as const }] : []),
-    ].map((flow) => ({
-      ...flow,
-      share: shareOf(flow.amount, total),
-      width: largest > 0 ? Math.min(100, (flow.amount / largest) * 100) : 0,
-    }));
-  }, [drawn, kept, spent, income]);
-
-  const height = Math.max(220, Math.min(480, 96 + drawn.length * 44));
+  const rightCount = drawn.length + (kept > 0 ? 1 : 0);
+  const height = Math.max(240, Math.min(520, 72 + rightCount * 48));
 
   useEffect(() => {
     if (narrow || !svgRef.current) return;
@@ -143,7 +128,7 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
 
     /**
      * Label gutters: names and amounts live outside the bands, in the empty sides of the
-     * spread — the source on the left, each category to the right of its node.
+     * card: the source on the left, each category to the right of its node.
      */
     const leftGutter = Math.round(Math.min(120, innerWidth * 0.22));
     const rightGutter = Math.round(Math.min(200, Math.max(120, innerWidth * 0.32)));
@@ -192,7 +177,7 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
 
     const g = svg.append("g");
 
-    /** 4. Bands: one warm muted wash, sage tint for what stayed. */
+    /** 4. Bands: light neutral wash, positive tint for what stayed. */
     const bands = g
       .append("g")
       .attr("data-layer", "bands")
@@ -202,7 +187,7 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
       .enter()
       .append("path")
       .attr("d", sankeyLinkHorizontal())
-      .attr("stroke", (link: any) => (link.kind === "saved" ? SAGE_TINT : BAND))
+      .attr("stroke", (link: any) => (link.kind === "saved" ? POSITIVE_TINT : BAND))
       .attr("stroke-opacity", 1)
       .attr("stroke-width", (link: any) => Math.max(1, link.width ?? 1))
       .attr("data-kind", (link: any) => link.kind);
@@ -210,16 +195,16 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
     bands
       .on("mouseover", function (this: SVGPathElement, _event: unknown, link: any) {
         d3.select(this)
-          .attr("stroke", link.kind === "saved" ? SAGE : "var(--muted-foreground)")
+          .attr("stroke", link.kind === "saved" ? POSITIVE : MUTED_FOREGROUND)
           .attr("stroke-opacity", 0.32);
       })
       .on("mouseout", function (this: SVGPathElement, _event: unknown, link: any) {
         d3.select(this)
-          .attr("stroke", link.kind === "saved" ? SAGE_TINT : BAND)
+          .attr("stroke", link.kind === "saved" ? POSITIVE_TINT : BAND)
           .attr("stroke-opacity", 1);
       });
 
-    /** 5. Node blocks: sage where money comes from, sage tint for what stayed, ink for spending. */
+    /** 5. Node blocks: positive where money comes from, positive tint for what stayed, ink for spending. */
     g.append("g")
       .attr("data-layer", "nodes")
       .selectAll("rect")
@@ -232,14 +217,14 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
       .attr("height", (node: any) => Math.max(2, (node.y1 ?? 0) - (node.y0 ?? 0)))
       .attr("rx", 2)
       .attr("fill", (node: any) =>
-        node.kind === "source" ? SAGE : node.kind === "saved" ? SAGE_TINT : INK
+        node.kind === "source" ? POSITIVE : node.kind === "saved" ? POSITIVE_TINT : INK
       )
-      .attr("stroke", (node: any) => (node.kind === "saved" ? SAGE : "none"))
+      .attr("stroke", (node: any) => (node.kind === "saved" ? POSITIVE : "none"))
       .attr("stroke-width", (node: any) => (node.kind === "saved" ? 1 : 0));
 
     /**
      * 6. Labels outside the bands: the source to the left of its node, every category to
-     * the right of the right-hand node, in ink 13px with the amount and share below it.
+     * the right of the right-hand node, in ink 14px with the amount and share below it.
      */
     const labelled = layoutNodes.map((node: any) => {
       const center = ((node.y0 ?? 0) + (node.y1 ?? 0)) / 2;
@@ -253,15 +238,18 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
       };
     });
 
-    // Nudge labels apart so a thin band's label never lands on its neighbour's.
-    const minGap = 34;
-    labelled.sort((a, b) => a.y - b.y);
-    labelled.forEach((label, index) => {
-      const previous = index > 0 ? labelled[index - 1].y : -Infinity;
-      label.y = Math.max(label.y, previous + minGap, 16);
+    // Nudge right-hand labels apart so a thin band's label never lands on its neighbour's;
+    // the source label sits alone in the left gutter and stays centered on its node.
+    const minGap = 36;
+    const rightLabels = labelled.filter((row) => row.node.kind !== "source");
+    rightLabels.sort((a, b) => a.y - b.y);
+    rightLabels.forEach((label, index) => {
+      const previous = index > 0 ? rightLabels[index - 1].y : -Infinity;
+      label.y = Math.max(label.y, previous + minGap, 18);
     });
-    const overflow = labelled.length > 0 ? labelled[labelled.length - 1].y - (innerHeight - 16) : 0;
-    if (overflow > 0) labelled.forEach((label) => (label.y -= overflow));
+    const overflow =
+      rightLabels.length > 0 ? rightLabels[rightLabels.length - 1].y - (innerHeight - 16) : 0;
+    if (overflow > 0) rightLabels.forEach((label) => (label.y -= overflow));
 
     const labels = g
       .append("g")
@@ -274,7 +262,6 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
     const isSource = (node: any) => node.kind === "source";
     const labelX = (node: any) => (isSource(node) ? (node.x0 ?? 0) - 10 : (node.x1 ?? 0) + 10);
     const anchor = (node: any) => (isSource(node) ? "end" : "start");
-    /** The label may use whatever the node has to the edge of the sheet, minus a little air. */
     const room = (node: any) =>
       isSource(node) ? (node.x0 ?? 0) - 14 : innerWidth - (node.x1 ?? 0) - 14;
 
@@ -284,10 +271,10 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
       .attr("y", (row: any) => row.y - 5)
       .attr("text-anchor", (row: any) => anchor(row.node))
       .attr("fill", INK)
-      .attr("font-size", 13)
+      .attr("font-size", 14)
       .attr("font-weight", 500)
       .attr("data-role", "label-name")
-      .text((row: any) => fitText(row.name, room(row.node), 13));
+      .text((row: any) => fitText(row.name, room(row.node), 14));
 
     labels
       .append("text")
@@ -303,38 +290,62 @@ const CustomSankeyFlow: React.FC<CustomSankeyProps> = ({
   if (drawn.length === 0 && kept <= 0) {
     return (
       <div ref={boxRef} className={className}>
-        <p className="text-[15px] text-muted-foreground">No cash flow to show for this period.</p>
+        <p className="text-base text-muted-foreground">No cash flow to show for this period.</p>
       </div>
     );
   }
 
-  // Phone: no diagram. The same flows as ranked ledger rows with a thin ink bar each.
+  // Phone: one stacked bar showing spent vs saved instead of repeating the category list.
   if (narrow) {
+    const total = finite(income) > 0 ? finite(income) : spent + kept;
+    const barTotal = spent + kept;
+    const spentBarWidth = kept <= 0 ? 100 : barTotal > 0 ? (spent / barTotal) * 100 : 0;
+    const savedBarWidth = kept <= 0 ? 0 : barTotal > 0 ? (kept / barTotal) * 100 : 0;
+    const spentShare = shareOf(spent, total);
+    const savedShare = shareOf(kept, total);
+
     return (
-      <div ref={boxRef} className={className}>
-        <ul data-testid="cash-flow-list">
-          {ranked.map((flow) => (
-            <li key={`${flow.kind}-${flow.category}`} className="ledger-line py-3 text-[15px]">
-              <div className="flex items-baseline gap-3">
-                <span className="min-w-0 flex-1 truncate">
-                  {flow.category}
-                </span>
-                <span className="w-10 shrink-0 text-right text-sm tabular-nums text-muted-foreground">
-                  {shareLabel(flow.share)}
-                </span>
-                <span className="w-24 shrink-0 text-right font-medium tabular-nums">
-                  {formatCurrency(flow.amount)}
-                </span>
-              </div>
-              <span className="mt-2 block h-1.5 w-full rounded-sm bg-muted" aria-hidden>
-                <span
-                  data-bar-fill={flow.kind === "saved" ? "saved" : "spending"}
-                  className={`block h-1.5 rounded-sm ${flow.kind === "saved" ? "bg-sage" : "bg-ink"}`}
-                  style={{ width: `${flow.width}%` }}
-                />
-              </span>
-            </li>
-          ))}
+      <div ref={boxRef} className={className} data-testid="cash-flow-summary">
+        <div
+          className="flex h-4 w-full overflow-hidden rounded-full bg-muted"
+          aria-hidden
+        >
+          {spentBarWidth > 0 && (
+            <span
+              data-bar-fill="spending"
+              className="block h-4 bg-ink"
+              style={{ width: `${spentBarWidth}%` }}
+            />
+          )}
+          {savedBarWidth > 0 && (
+            <span
+              data-bar-fill="saved"
+              className="block h-4 bg-positive"
+              style={{ width: `${savedBarWidth}%` }}
+            />
+          )}
+        </div>
+        <ul className="mt-3 space-y-2 text-base">
+          <li className="flex items-center gap-2.5">
+            <span className="size-2.5 shrink-0 rounded-sm bg-ink" aria-hidden />
+            <span className="min-w-0 flex-1 text-ink">Spent</span>
+            <span className="shrink-0 whitespace-nowrap font-medium tabular-nums text-ink">
+              {formatCurrency(spent)}
+            </span>
+            <span className="w-10 shrink-0 whitespace-nowrap text-right text-sm tabular-nums text-muted-foreground">
+              {shareLabel(spentShare)}
+            </span>
+          </li>
+          <li className="flex items-center gap-2.5">
+            <span className="size-2.5 shrink-0 rounded-sm bg-positive" aria-hidden />
+            <span className="min-w-0 flex-1 text-ink">Saved</span>
+            <span className="shrink-0 whitespace-nowrap font-medium tabular-nums text-ink">
+              {formatCurrency(kept)}
+            </span>
+            <span className="w-10 shrink-0 whitespace-nowrap text-right text-sm tabular-nums text-muted-foreground">
+              {shareLabel(savedShare)}
+            </span>
+          </li>
         </ul>
       </div>
     );

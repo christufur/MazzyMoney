@@ -56,13 +56,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     setLoading(false);
   }, []);
 
-  // Save user data to localStorage whenever it changes
+  // Never remove it here: `user` is null for a moment at each start, and a second tab
+  // opened in that moment would show the sign-in page. `logout` removes it.
   useEffect(() => {
-    if (user) {
-      localStorage.setItem('userData', JSON.stringify(user));
-    } else {
-      localStorage.removeItem('userData');
-    }
+    if (user) localStorage.setItem('userData', JSON.stringify(user));
   }, [user]);
 
   const login = async (email: string, password: string) => {

@@ -2,33 +2,43 @@
 @import 'tw-animate-css';
 @import '@fontsource-variable/hanken-grotesk';
 
-/* Kakeibo Household Ledger tokens. Contract: .impeccable/surfaces/frontend-src-app-tsx.md
-   sage = saved / on track; terra = over budget or needs attention only; ink = primary action. */
+/* Design tokens: the household ledger colours. See DESIGN.md.
+   primary = actions and the active place; ink = spending; positive = money in, saved, inside budget;
+   negative = over budget or an error. */
 :root {
-  --radius: 10px;
-  --background: #f6f4ef;          /* paper */
+  --background: #f6f4ef;          /* canvas: warm paper */
   --foreground: #22252b;          /* ink */
-  --card: #ffffff;                /* the spread */
+  --card: #ffffff;
   --card-foreground: #22252b;
   --popover: #ffffff;
   --popover-foreground: #22252b;
-  --primary: #22252b;
-  --primary-foreground: #f8f7f3;
+  --primary: #3d6355;             /* deep sage, 6.8:1 on white */
+  --primary-foreground: #ffffff;
+  --primary-tint: #e6eee9;
   --secondary: #efece4;
   --secondary-foreground: #22252b;
-  --muted: #efece4;               /* bar tracks */
-  --muted-foreground: #6d6a63;    /* warm ink-soft; 4.9:1 on paper, 5.4:1 on white, 4.6:1 on tracks */
+  --muted: #efece4;               /* bar tracks, quiet fills */
+  --muted-foreground: #676359;    /* 6:1 on white, 5:1 on muted */
   --accent: #efece4;
   --accent-foreground: #22252b;
-  --destructive: #a75c3a;         /* terra, AA as text */
-  --border: #e4e0d6;              /* hairline rule */
-  --input: #d8d3c7;
+  --destructive: #a34f2c;
+  --border: #e4e0d6;
+  --input: #d0cabc;
   --ring: #4f7a6a;
-  --sage: #4f7a6a;
-  --sage-ink: #3d6355;            /* sage as text, AA on white */
-  --sage-tint: #e6eee9;
-  --terra: #a75c3a;
-  --terra-tint: #f6e7de;
+  --positive: #4f7a6a;            /* sage */
+  --positive-ink: #3d6355;
+  --positive-tint: #e6eee9;
+  --negative: #a34f2c;            /* terracotta */
+  --negative-tint: #f8ebe3;
+  --compare: #b5ae9f;             /* the month before, beside the current one */
+  /* Category icon hues: a fixed, muted hue for each kind of spending. */
+  --cat-blue: #3f6485;
+  --cat-teal: #2f6d71;
+  --cat-green: #3d6b4f;
+  --cat-amber: #8a5a1f;
+  --cat-rose: #9c4a55;
+  --cat-violet: #6d5786;
+  --cat-slate: #676359;
 }
 
 @theme inline {
@@ -41,6 +51,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-tint: var(--primary-tint);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -51,28 +62,31 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-paper: var(--background);
-  --color-sheet: var(--card);
+  --color-canvas: var(--background);
   --color-ink: var(--foreground);
-  --color-ink-soft: var(--muted-foreground);
   --color-rule: var(--border);
-  --color-sage: var(--sage);
-  --color-sage-ink: var(--sage-ink);
-  --color-sage-tint: var(--sage-tint);
-  --color-terra: var(--terra);
-  --color-terra-tint: var(--terra-tint);
-  --radius-sm: 4px;
-  --radius-md: calc(var(--radius) - 3px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  /* Short scale: rank by weight and figures; one strong step for titles and key figures. */
-  --text-label: 0.75rem;
-  --text-label--line-height: 1rem;
-  --text-label--letter-spacing: 0.06em;
-  --text-figure: 1.75rem;
-  --text-figure--line-height: 2.1rem;
-  --text-title: 2.125rem;
-  --text-title--line-height: 2.5rem;
+  --color-positive: var(--positive);
+  --color-positive-ink: var(--positive-ink);
+  --color-positive-tint: var(--positive-tint);
+  --color-negative: var(--negative);
+  --color-negative-tint: var(--negative-tint);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-2xl: 22px;
+  /* Depth is a hairline first. Shadows stay wide and under 8% so nothing looks like a sticker. */
+  --shadow-xs: 0 1px 2px rgb(34 37 43 / 0.04);
+  --shadow-sm: 0 1px 3px rgb(34 37 43 / 0.06);
+  --shadow-md: 0 4px 16px rgb(34 37 43 / 0.07);
+  --shadow-lg: 0 8px 32px rgb(34 37 43 / 0.07);
+  /* Text is 16 / 14 / 12, weights 400 / 500 / 600. Titles stay small so that the figures lead. */
+  --text-figure: 1.5rem;
+  --text-figure--line-height: 1.875rem;
+  --text-title: 1.375rem;
+  --text-title--line-height: 1.75rem;
+  --text-hero: 2.25rem;
+  --text-hero--line-height: 2.5rem;
 }
 
 @layer base {
@@ -81,8 +95,9 @@
     @apply bg-background text-foreground font-sans antialiased;
     font-feature-settings: 'tnum' 1;
   }
+  button, a, [role='button'] { -webkit-tap-highlight-color: transparent; }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-  ::selection { background: var(--sage-tint); color: var(--foreground); }
+  ::selection { background: var(--primary-tint); color: var(--foreground); }
   html { scrollbar-color: var(--input) transparent; }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-thumb { background: var(--input); border-radius: 999px; border: 3px solid var(--background); }
@@ -93,7 +108,10 @@
 }
 
 @layer components {
-  .sheet { @apply bg-card rounded-lg border border-rule; }
-  .ledger-line { border-bottom: 1px dashed var(--border); }
-  .section-label { @apply text-label font-semibold uppercase text-muted-foreground; }
+  /* The one card. Cards never go inside cards. */
+  .sheet { @apply bg-card rounded-lg border border-rule shadow-xs; }
+  .row-line { border-bottom: 1px solid var(--border); }
+  .section-label { @apply text-lg font-semibold text-ink; }
+  .col-label { @apply text-xs font-medium text-muted-foreground; }
+  .cat-icon { color: var(--cat); background: color-mix(in srgb, var(--cat) 12%, white); }
 }

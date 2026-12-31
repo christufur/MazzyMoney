@@ -84,6 +84,18 @@ describe('CloseMonth', () => {
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
   });
 
+  it('brings back a note that was not saved, and drops the draft after saving', async () => {
+    localStorage.setItem('close-note-2026-10', 'Half a thought');
+    renderAt('/close/2026-10');
+    await screen.findByText('$1,200');
+    expect(screen.getByLabelText('What would you keep or change?')).toHaveValue('Half a thought');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close October' }));
+
+    await screen.findByText('Closed Nov 2, 2026');
+    expect(localStorage.getItem('close-note-2026-10')).toBeNull();
+  });
+
   it('refuses a negative target', async () => {
     renderAt('/close/2026-10');
     await screen.findByText('$1,200');

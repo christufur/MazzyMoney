@@ -6,7 +6,7 @@
 
 web
 
-Responsive web app, used on phone and desktop equally (confirmed). Reached only over the household's Tailscale network; later installable as a PWA.
+Responsive web app, installable as a PWA. The phone is the main use (confirmed by owner); desktop stays as detailed as it is useful. Reached only over the household's Tailscale network.
 
 ## Users
 
@@ -49,7 +49,9 @@ Undecided: the product name. "Mazzy Money" is the working name; a new name comes
 
 ## Brand Commitments
 
-- Feel (confirmed by owner): like Monarch Money — very clean, encouraging but calm. Trustworthy and quiet around numbers; encouraging about progress without hype or game mechanics.
+- Look (confirmed by owner): "more like monarch", "a very mass market UI UX that goes along with many other finance budgeting apps". Familiar layout beats an original one: white cards, left sidebar, phone tab bar, category icons, simple charts.
+- Personality (confirmed by owner: "I liked the personality from before, I just want things to be easy to use and maintainable to keep using over a long time"): warm paper, ink, sage and terracotta, and the calm monthly reflection stay. Familiar in use, own character in look and voice.
+- Feel (confirmed by owner): very clean, encouraging but calm. Trustworthy and quiet around numbers; encouraging about progress without hype or game mechanics.
 - Anti-reference (owner's words): the current UI looks like the "vibe-coded" frontends of its time (gradient hero cards, emoji icons, generic Tailwind cards). The redesign must leave that look behind.
 - No logo or brand assets exist yet.
 
@@ -64,7 +66,7 @@ Undecided: the product name. "Mazzy Money" is the working name; a new name comes
 2. The daily loop is short: open, review, done. Every screen serves that loop or gets out of the way.
 3. Calm by default, encouraging on progress. Overspending is stated plainly, never shamed.
 4. Scarce resources are visible: bank connections, and money that repeats.
-5. Phone and desktop are both first-class.
+5. Phone first: each daily task is possible with one thumb. Desktop shows more at once, never less.
 
 ## Accessibility & Inclusion
 

@@ -1,9 +1,9 @@
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { vi, beforeEach, describe, it, expect } from 'vitest';
 import type { ReactNode } from 'react';
 import Overview from './Overview';
-import { accountAPI, budgetAPI, monthNoteAPI, networthAPI, recurringAPI, transactionAPI } from '../services/api';
+import { accountAPI, analyticsAPI, budgetAPI, monthNoteAPI, networthAPI, recurringAPI, transactionAPI } from '../services/api';
 
 vi.mock('../contexts/AuthContext', () => ({
   useAuth: () => ({ logout: vi.fn(), user: null }),
@@ -12,6 +12,7 @@ vi.mock('../contexts/AuthContext', () => ({
 
 vi.mock('../services/api', () => ({
   accountAPI: { getAccounts: vi.fn() },
+  analyticsAPI: { getDailySpending: vi.fn() },
   budgetAPI: { getBudgets: vi.fn() },
   networthAPI: { get: vi.fn() },
   recurringAPI: { getAll: vi.fn() },
@@ -27,7 +28,8 @@ vi.mock('../services/api', () => ({
 const getTransactions = vi.mocked(transactionAPI.getTransactions);
 
 beforeEach(() => {
-  vi.mocked(accountAPI.getAccounts).mockResolvedValue({ connected: false, accounts: [] } as any);
+  vi.mocked(accountAPI.getAccounts).mockResolvedValue({ connected: true, accounts: [] } as any);
+  vi.mocked(analyticsAPI.getDailySpending).mockResolvedValue([]);
   vi.mocked(budgetAPI.getBudgets).mockResolvedValue({
     month: '2026-11',
     budgets: [],
@@ -101,5 +103,177 @@ describe('Overview', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('compares spending to the same day last month', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 15, 12));
+    try {
+      vi.mocked(analyticsAPI.getDailySpending).mockImplementation(async ({ dateFrom }) => {
+        if (dateFrom.startsWith('2026-11')) {
+          return [
+            { date: '2026-11-02', amount: 180 },
+            { date: '2026-11-10', amount: 100 },
+          ];
+        }
+        return [
+          { date: '2026-10-05', amount: 400 },
+          { date: '2026-10-25', amount: 300 },
+        ];
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/overview']}>
+          <Overview />
+        </MemoryRouter>
+      );
+
+      expect(await screen.findByText('$120 less than at this point last month')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('compares full months and names the previous month when viewing a past month', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 15, 12));
+    try {
+      vi.mocked(analyticsAPI.getDailySpending).mockImplementation(async ({ dateFrom }) => {
+        if (dateFrom.startsWith('2026-11')) {
+          return [{ date: '2026-11-10', amount: 500 }];
+        }
+        if (dateFrom.startsWith('2026-10')) {
+          return [
+            { date: '2026-10-05', amount: 400 },
+            { date: '2026-10-31', amount: 250 },
+          ];
+        }
+        return [];
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/overview']}>
+          <Overview />
+        </MemoryRouter>
+      );
+      await screen.findByRole('link', { name: 'Review 4 transactions' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
+
+      expect(await screen.findByText('$150 less than in October')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('links budget rows to filtered transactions for the month and coming up rows to recurring', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 15, 12));
+    try {
+      vi.mocked(budgetAPI.getBudgets).mockResolvedValue({
+        month: '2026-11',
+        budgets: [{ id: 'b-1', category: 'Food & Dining', spent: 256, available: 220, rollover: false }],
+        totals: { budgeted: 220, spent: 256, available: 220, remaining: -36 },
+      } as any);
+      vi.mocked(recurringAPI.getAll).mockResolvedValue({
+        series: [],
+        monthlyTotal: 0,
+        upcoming: [{ id: 'r-1', displayName: 'Spotify', nextDate: '2026-11-20T00:00:00.000Z', averageAmount: 11.99 }],
+      } as any);
+
+      render(
+        <MemoryRouter initialEntries={['/overview']}>
+          <Overview />
+        </MemoryRouter>
+      );
+
+      const budgetLink = await within(screen.getByRole('region', { name: 'Budgets' })).findByRole('link', {
+        name: /Food & Dining/,
+      });
+      expect(budgetLink).toHaveAttribute('href', '/transactions?category=Food+%26+Dining&from=2026-11-01&to=2026-11-30');
+
+      const upcomingLink = within(screen.getByRole('region', { name: 'Coming up' })).getByRole('link', {
+        name: /Spotify/,
+      });
+      expect(upcomingLink).toHaveAttribute('href', '/recurring');
+      expect(upcomingLink).toHaveTextContent('Nov 20 · in 5 days');
+
+      const reviewRowLink = within(screen.getByRole('region', { name: 'To review' })).getByRole('link', {
+        name: /Blue Bottle/,
+      });
+      expect(reviewRowLink).toHaveAttribute('href', '/transactions?review=1');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the selected month in ?month=YYYY-MM and ignores invalid or future values', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 15, 12));
+    const LocationEcho = () => {
+      const loc = useLocation();
+      return <output data-testid="loc">{loc.pathname + loc.search}</output>;
+    };
+    try {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={['/overview?month=2026-10']}>
+          <Overview />
+          <LocationEcho />
+        </MemoryRouter>
+      );
+
+      expect(await screen.findByText('October 2026')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
+      expect(await screen.findByText('November 2026')).toBeInTheDocument();
+      expect(screen.getByTestId('loc')).toHaveTextContent('/overview');
+      expect(screen.getByTestId('loc').textContent).toBe('/overview');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
+      expect(await screen.findByText('October 2026')).toBeInTheDocument();
+      expect(screen.getByTestId('loc').textContent).toBe('/overview?month=2026-10');
+      unmount();
+
+      render(
+        <MemoryRouter initialEntries={['/overview?month=2099-05']}>
+          <Overview />
+        </MemoryRouter>
+      );
+      expect(await screen.findByText('November 2026')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks a new user to connect a bank instead of showing $0 cards', async () => {
+    vi.mocked(accountAPI.getAccounts).mockResolvedValue({ connected: false, accounts: [] } as any);
+    render(
+      <MemoryRouter initialEntries={['/overview']}>
+        <Overview />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Connect your first bank' })).toBeInTheDocument();
+    expect(screen.queryByText(/\$0/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Budgets' })).not.toBeInTheDocument();
+  });
+
+  it('shows the normal dashboard to a user with only a manual account', async () => {
+    vi.mocked(accountAPI.getAccounts).mockResolvedValue({ connected: false, accounts: [] } as any);
+    vi.mocked(networthAPI.get).mockResolvedValue({
+      current: { assets: 500, liabilities: 0, netWorth: 500 },
+      change: { amount: 0, percent: null },
+      points: [],
+      accounts: [
+        { id: 'm-1', name: 'Cash', type: 'cash', isManual: true, isLiability: false, balance: 500, mask: null, institutionName: null },
+      ],
+    } as any);
+    render(
+      <MemoryRouter initialEntries={['/overview']}>
+        <Overview />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('region', { name: 'Budgets' })).toBeInTheDocument();
+    expect(screen.queryByText('Connect your first bank')).not.toBeInTheDocument();
   });
 });
