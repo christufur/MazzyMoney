@@ -451,7 +451,10 @@ const TransactionsPage: React.FC = () => {
       category: nextCategory,
       onApplied: reload,
     });
-    patchRowState(row.id, { primaryCategory: nextCategory });
+    // The server also flags a row filed under Transfer, which takes it out of the totals.
+    const isTransfer = row.isTransfer || nextCategory === 'Transfer';
+    patchRowState(row.id, { primaryCategory: nextCategory, isTransfer });
+    if (isTransfer !== row.isTransfer) reload();
   };
 
   const setNotes = (id: string, notes: string) => {

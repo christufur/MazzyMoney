@@ -97,7 +97,13 @@ const LEGAL_SUFFIX =
   /[\s,.]*\b(?:L\.?L\.?C\.?|INC\.?|INCORPORATED|CORP\.?|CORPORATION|CO\.?|COMPANY|LTD\.?|LIMITED|L\.?L\.?P\.?|L\.?P\.?|P\.?C\.?|PLLC|N\.?A\.?)$/i;
 
 /** `Transfer To Share 0070 …` is money between the household's own accounts. */
-const SHARE_TRANSFER = /\btransfer\s*\/?\s*(to|from)\s+(?:share|savings)\b/i;
+const OWN_TRANSFER = /\btransfer\s*\/?\s*(to|from)\s+(share|savings|checking)\b/i;
+
+/** True when the memo itself says the money moved between the household's own accounts. */
+export const isOwnTransfer = (memo: string): boolean => OWN_TRANSFER.test(memo);
+
+/** True when the memo names an app people use to pay each other. */
+export const isPersonToPerson = (memo: string): boolean => /\b(?:zelle|venmo|cash\s*app|apple\s+cash)\b/i.test(memo);
 
 /** Bank lines whose memo is only a place or a code: a fixed label reads better. */
 const FIXED_LABELS: Array<[RegExp, string]> = [
@@ -123,9 +129,10 @@ export function cleanMerchantName(raw: string): string {
   }
 
   // A move between the household's own accounts is not a merchant at all.
-  const transfer = SHARE_TRANSFER.exec(original);
+  const transfer = OWN_TRANSFER.exec(original);
   if (transfer) {
-    return transfer[1].toLowerCase() === 'to' ? 'Transfer to savings' : 'Transfer from savings';
+    const account = transfer[2].toLowerCase() === 'checking' ? 'checking' : 'savings';
+    return `Transfer ${transfer[1].toLowerCase()} ${account}`;
   }
 
   const zelle = ZELLE.exec(original);
