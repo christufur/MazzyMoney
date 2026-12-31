@@ -13,8 +13,9 @@
 import { CountryCode } from 'plaid';
 import { prisma } from '../lib/prisma';
 import { plaidClient, plaidErrorCode } from '../lib/plaid';
-import { categorize, type RuleLike } from './categorizer';
-import { cleanMerchantName } from './merchantNames';
+import { categorize, ruleMatches, type RuleLike } from './categorizer';
+import { cleanMerchantName, isPersonToPerson } from './merchantNames';
+import { cents } from './analyticsService';
 import { BudgetSyncService } from './budgetSyncService';
 import { RecurringService } from './recurringService';
 import {
@@ -34,6 +35,8 @@ const WRITE_BATCH_SIZE = 500;
 const ITEM_PAUSE_MS = 1000;
 // History older than this arrives already reviewed: the queue is for what is new, not the past year.
 const REVIEW_WINDOW_DAYS = 14;
+/** The two sides of a transfer between banks can post this far apart. */
+const TRANSFER_MATCH_DAYS = 5;
 
 type ItemStatusName = 'ACTIVE' | 'SYNCING' | 'LOGIN_REQUIRED' | 'ERROR';
 
@@ -126,6 +129,7 @@ export class TransactionSyncService {
       const added = await this.applyAdded(item.userId, updates.added, accountIdByPlaidId, rules, threshold);
       const modified = await this.applyModified(item.userId, updates.modified, accountIdByPlaidId, rules);
       const removed = await this.applyRemoved(item.userId, updates.removed);
+      await this.matchTransfers(item.userId, rules);
 
       await this.snapshotBalances(balances);
       await this.storeMerchantLogos(item.userId, updates.added, updates.modified);
@@ -517,7 +521,7 @@ export class TransactionSyncService {
             ...fields,
             primaryCategory: keepCategory?.primaryCategory ?? categorized.category,
             categorySource: keepCategory?.categorySource ?? categorized.source,
-            isTransfer: categorized.isTransfer,
+            isTransfer: keepCategory?.isTransfer ?? categorized.isTransfer,
             hidden: categorized.hidden,
             merchantDisplay: displayName,
             notes: carried?.notes ?? null,
@@ -529,7 +533,7 @@ export class TransactionSyncService {
           if (
             largeChargeThreshold !== null &&
             !fields.pending &&
-            !categorized.isTransfer &&
+            !(keepCategory?.isTransfer ?? categorized.isTransfer) &&
             !categorized.hidden &&
             fields.amount > largeChargeThreshold
           ) {
@@ -646,6 +650,66 @@ export class TransactionSyncService {
     return applied;
   }
 
+  /**
+   * Flags the arriving side of a transfer between two linked accounts when only the leaving side
+   * was recognised: same amount, another account, a few days apart. Each leaving row explains one
+   * arriving row, and one that is already flagged is used up first, so a paycheck is not swallowed.
+   *
+   * shortcut: a transfer with neither side recognised still counts, match on amount alone if that shows up.
+   */
+  private static async matchTransfers(userId: string, rules: RuleLike[]): Promise<void> {
+    const rows = await prisma.transaction.findMany({
+      where: { userId, OR: [{ amount: { lt: 0 } }, { isTransfer: true }] },
+      select: {
+        id: true, accountId: true, name: true, merchantName: true, amount: true, date: true,
+        isTransfer: true, categorySource: true, primaryCategory: true,
+      },
+      orderBy: [{ date: 'asc' }, { id: 'asc' }],
+    });
+
+    const arriving = new Map<number, typeof rows>();
+    for (const row of rows) {
+      if (row.amount >= 0) continue;
+      // "Transfer" with the flag off means the user switched it off; a rule can say the same.
+      const mayFlag =
+        row.categorySource === 'PLAID' &&
+        row.primaryCategory !== 'Transfer' &&
+        !rules.some((rule) => rule.setTransfer === false && ruleMatches(rule, row));
+      if (!row.isTransfer && !mayFlag) continue;
+      const amount = cents(-row.amount);
+      arriving.set(amount, [...(arriving.get(amount) ?? []), row]);
+    }
+
+    let leaving = rows.filter((row) => row.isTransfer && row.amount > 0 && !isPersonToPerson(row.name));
+    const used = new Set<string>();
+    const matched: string[] = [];
+
+    for (const flagged of [true, false]) {
+      leaving = leaving.filter((out) => {
+        const daysApart = (row: { date: Date }) => Math.abs(row.date.getTime() - out.date.getTime()) / 86_400_000;
+        const side = (arriving.get(cents(out.amount)) ?? [])
+          .filter((row) =>
+            row.isTransfer === flagged &&
+            row.accountId !== out.accountId &&
+            !used.has(row.id) &&
+            daysApart(row) <= TRANSFER_MATCH_DAYS
+          )
+          .sort((a, b) => daysApart(a) - daysApart(b))[0];
+        if (!side) return true;
+        used.add(side.id);
+        if (!flagged) matched.push(side.id);
+        return false;
+      });
+    }
+
+    if (matched.length > 0) {
+      await prisma.transaction.updateMany({
+        where: { userId, id: { in: matched } },
+        data: { isTransfer: true, primaryCategory: 'Transfer' },
+      });
+    }
+  }
+
   /** The stored rows a batch refers to, by Plaid id: the transactions and the pending rows they replace. */
   private static async loadKnownRows(batch: PlaidTransactionLike[]) {
     const plaidIds = batch.flatMap((transaction) =>
@@ -663,6 +727,7 @@ export class TransactionSyncService {
         reviewed: true,
         primaryCategory: true,
         categorySource: true,
+        isTransfer: true,
         merchantDisplay: true,
       },
     });

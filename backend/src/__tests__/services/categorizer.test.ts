@@ -152,6 +152,51 @@ describe('categorize: transfers', () => {
     expect(result.category).toBe('Transfer');
   });
 
+  it('trusts the bank memo over a wrong Plaid label for a savings transfer', () => {
+    const memo = {
+      name: 'Deposit Home Banking Transfer / From Share 0001 Internet Access 09:37',
+      amount: -500,
+      accountId: 'acct-checking'
+    };
+
+    for (const pfc of [
+      { pfcPrimary: 'INCOME', pfcDetailed: 'INCOME_OTHER_INCOME' },
+      { pfcPrimary: 'TRANSFER_IN', pfcDetailed: 'TRANSFER_IN_DEPOSIT' },
+      {}
+    ]) {
+      expect(categorize({ ...memo, ...pfc }, [])).toMatchObject({ isTransfer: true, category: 'Transfer' });
+    }
+  });
+
+  it('never counts money another person sent as income, but still counts paying them', () => {
+    const zelle = { name: 'Deposit / Zelle ALEX DOE Ref:0001', accountId: 'acct-checking', pfcPrimary: 'INCOME' };
+
+    expect(categorize({ ...zelle, amount: -40 }, [])).toMatchObject({ isTransfer: true, category: 'Transfer' });
+    expect(categorize({ ...zelle, amount: 40, pfcPrimary: 'FOOD_AND_DRINK' }, []).isTransfer).toBe(false);
+  });
+
+  it('counts payroll and a check deposit as income', () => {
+    const payroll = { name: 'Deposit ACME, LLC / TYPE: PAYROLL', amount: -2000, accountId: 'acct-checking', pfcPrimary: 'INCOME' };
+    const check = {
+      name: 'Deposit by Check',
+      amount: -80,
+      accountId: 'acct-checking',
+      pfcPrimary: 'TRANSFER_IN',
+      pfcDetailed: 'TRANSFER_IN_DEPOSIT'
+    };
+
+    for (const tx of [payroll, check]) {
+      expect(categorize(tx, [])).toMatchObject({ isTransfer: false, category: 'Income' });
+    }
+  });
+
+  it('treats a rule that files under Transfer as a transfer, unless the rule says not to', () => {
+    const action = { matchMerchant: 'blue bottle', setCategory: 'Transfer' };
+
+    expect(categorize(coffee, [rule(action)]).isTransfer).toBe(true);
+    expect(categorize(coffee, [rule({ ...action, setTransfer: false })]).isTransfer).toBe(false);
+  });
+
   it('marks a credit card payment detailed value as a transfer', () => {
     const result = categorize(
       {

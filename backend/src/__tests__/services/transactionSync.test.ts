@@ -313,6 +313,62 @@ describe('TransactionSyncService', () => {
     expect(saved!.categorySource).toBe('PLAID');
   });
 
+  describe('matching both sides of a transfer between linked accounts', () => {
+    const TRANSFER_OUT = { primary: 'TRANSFER_OUT', detailed: 'TRANSFER_OUT_ACCOUNT_TRANSFER' };
+    const INCOME = { primary: 'INCOME', detailed: 'INCOME_OTHER_INCOME' };
+    const leaving = (overrides = {}) => plaidTransaction({
+      transaction_id: `match-out-${stamp}`, account_id: SAVINGS_ID, name: 'ACH OUT', merchant_name: null,
+      amount: 500, date: '2026-10-28', personal_finance_category: TRANSFER_OUT, ...overrides,
+    });
+    const arriving = (slug: string, overrides = {}) => plaidTransaction({
+      transaction_id: `match-${slug}-${stamp}`, name: 'ACH CREDIT', merchant_name: null,
+      amount: -500, date: '2026-10-30', personal_finance_category: INCOME, ...overrides,
+    });
+    /** Syncs the rows twice (a second run must change nothing) and returns the ones still counted. */
+    const countedAfterSync = async (added: any[]) => {
+      queuedPages([{ added, next: 'cursor-match' }, { next: 'cursor-match' }]);
+      await TransactionSyncService.syncItem(ITEM_ID);
+      await TransactionSyncService.syncItem(ITEM_ID);
+      const rows = await prisma.transaction.findMany({ where: { userId: USER_ID, isTransfer: false, amount: { lt: 0 } } });
+      return rows.map((row) => row.plaidTransactionId!.split('-')[1]).sort();
+    };
+
+    it('flags the arriving side that Plaid called income', async () => {
+      expect(await countedAfterSync([leaving(), arriving('in')])).toEqual([]);
+    });
+
+    it('flags only one arriving row for each leaving row', async () => {
+      expect(await countedAfterSync([
+        leaving(),
+        arriving('near', { date: '2026-10-28' }),
+        arriving('paycheck'),
+      ])).toEqual(['paycheck']);
+    });
+
+    it('leaves a paycheck alone when the arriving side is already known', async () => {
+      expect(await countedAfterSync([
+        leaving(),
+        arriving('known', { name: 'Transfer From Share 0001' }),
+        arriving('paycheck', { date: '2026-10-28' }),
+      ])).toEqual(['paycheck']);
+    });
+
+    it('needs the same amount, another account, a near date, and money that stayed yours', async () => {
+      expect(await countedAfterSync([leaving(), arriving('amount', { amount: -500.01 })])).toEqual(['amount']);
+      await cleanup(); await createItem();
+      expect(await countedAfterSync([leaving(), arriving('account', { account_id: SAVINGS_ID })])).toEqual(['account']);
+      await cleanup(); await createItem();
+      expect(await countedAfterSync([leaving(), arriving('late', { date: '2026-11-03' })])).toEqual(['late']);
+      await cleanup(); await createItem();
+      expect(await countedAfterSync([leaving({ name: 'Zelle ALEX DOE Ref:1' }), arriving('friend')])).toEqual(['friend']);
+    });
+
+    it('respects a rule that says it is not a transfer', async () => {
+      await prisma.rule.create({ data: { userId: USER_ID, priority: 1, matchMerchant: 'ach credit', setTransfer: false } });
+      expect(await countedAfterSync([leaving(), arriving('ruled')])).toEqual(['ruled']);
+    });
+  });
+
   it('adds history older than 14 days as already reviewed, recent rows as needing review', async () => {
     const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
     queuedPages([
@@ -527,6 +583,46 @@ describe('TransactionSyncService', () => {
     expect(rows[0].categorySource).toBe('USER');
     expect(rows[0].pending).toBe(false);
     expect(rows[0].amount).toBe(12.4);
+  });
+
+  it('keeps a pending row the user filed under Transfer a transfer once it posts', async () => {
+    await seedAccounts();
+    const pendingId = `sync-pending-transfer-${stamp}`;
+    const postedId = `sync-posted-transfer-${stamp}`;
+
+    await prisma.transaction.create({
+      data: {
+        plaidTransactionId: pendingId,
+        userId: USER_ID,
+        accountId: await accountIdOf(CHECKING_ID),
+        name: 'ONLINE DEPOSIT',
+        amount: -500,
+        date: new Date('2026-10-29'),
+        pending: true,
+        primaryCategory: 'Transfer',
+        categorySource: 'USER',
+        isTransfer: true,
+      },
+    });
+    queuedPages([
+      {
+        added: [
+          plaidTransaction({
+            transaction_id: postedId,
+            pending_transaction_id: pendingId,
+            name: 'ONLINE DEPOSIT',
+            amount: -500,
+            personal_finance_category: { primary: 'INCOME', detailed: 'INCOME_OTHER_INCOME' },
+          }),
+        ],
+        next: 'cursor-posted-transfer',
+      },
+    ]);
+
+    await TransactionSyncService.syncItem(ITEM_ID);
+
+    const posted = await prisma.transaction.findUnique({ where: { plaidTransactionId: postedId } });
+    expect(posted).toMatchObject({ primaryCategory: 'Transfer', isTransfer: true });
   });
 
   it('updates a modified USER row without touching its category, and re-categorises a PLAID row', async () => {

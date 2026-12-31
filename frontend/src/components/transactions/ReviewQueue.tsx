@@ -246,7 +246,11 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({ onFinished }) => {
 
   const changeCategory = (row: TransactionRow, category: string) => {
     setRows(previous =>
-      previous.map(entry => (entry.id === row.id ? { ...entry, primaryCategory: category } : entry))
+      previous.map(entry =>
+        entry.id === row.id
+          ? { ...entry, primaryCategory: category, isTransfer: entry.isTransfer || category === 'Transfer' }
+          : entry
+      )
     );
     offerRule({ transactionId: row.id, merchant: displayNameOf(row), category, onApplied: reload });
   };
