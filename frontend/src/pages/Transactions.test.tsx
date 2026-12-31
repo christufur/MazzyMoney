@@ -19,6 +19,8 @@ vi.mock('../services/api', () => ({
   transactionAPI: {
     getTransactions: vi.fn(),
     getReviewCount: vi.fn(),
+    getUnreviewedIds: vi.fn(),
+    setReviewed: vi.fn(),
     bulkUpdate: vi.fn(),
     update: vi.fn(),
     updateNotes: vi.fn(),
@@ -42,6 +44,8 @@ vi.mock('sonner', () => ({ toast: toastMock }));
 
 const getTransactions = vi.mocked(transactionAPI.getTransactions);
 const getReviewCount = vi.mocked(transactionAPI.getReviewCount);
+const getUnreviewedIds = vi.mocked(transactionAPI.getUnreviewedIds);
+const setReviewed = vi.mocked(transactionAPI.setReviewed);
 const bulkUpdate = vi.mocked(transactionAPI.bulkUpdate);
 const updateTransaction = vi.mocked(transactionAPI.update);
 const updateNotes = vi.mocked(transactionAPI.updateNotes);
@@ -164,6 +168,7 @@ beforeEach(() => {
   getTransactions.mockResolvedValue(pageResponse() as any);
   getReviewCount.mockResolvedValue({ count: 3 });
   bulkUpdate.mockResolvedValue({ updated: 2 });
+  setReviewed.mockResolvedValue(undefined);
   updateTransaction.mockResolvedValue({ success: true } as any);
   updateNotes.mockResolvedValue({ success: true } as any);
   getAllCategories.mockResolvedValue({ categories: ['Groceries', 'Travel', 'Other'] });
@@ -304,7 +309,7 @@ describe('Transactions page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mark reviewed' }));
 
     await waitFor(() =>
-      expect(bulkUpdate).toHaveBeenCalledWith(['tx-1', 'tx-2'], { reviewed: true })
+      expect(setReviewed).toHaveBeenCalledWith(['tx-1', 'tx-2'], true)
     );
 
     // The list and the review count both reload after a bulk edit.
@@ -345,11 +350,51 @@ describe('Transactions page', () => {
     renderPage();
 
     await screen.findByText('Whole Foods');
+
+    // Until the review list lands, the rows in memory belong to the All tab.
+    let land = () => {};
+    getTransactions.mockImplementation(
+      () => new Promise(resolve => { land = () => resolve(pageResponse() as any); })
+    );
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Needs review (3)' }), { button: 0 });
+    expect(await screen.findByRole('button', { name: 'Mark all on this page reviewed' })).toBeDisabled();
+    await act(async () => land());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Mark all on this page reviewed' })).toBeEnabled()
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all on this page reviewed' }));
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark all on this page reviewed' }));
+    await waitFor(() => expect(setReviewed).toHaveBeenCalledWith(['tx-1', 'tx-2'], true));
+  });
 
-    await waitFor(() => expect(bulkUpdate).toHaveBeenCalledWith(['tx-1', 'tx-2'], { reviewed: true }));
+  it('marks every matching row reviewed, not only the page on screen', async () => {
+    getUnreviewedIds.mockResolvedValue(['tx-1', 'tx-2', 'tx-3']);
+    renderPage();
+
+    await screen.findByText('Whole Foods');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Needs review (3)' }), { button: 0 });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mark all 120 reviewed' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all 120 reviewed' }));
+
+    await waitFor(() => expect(setReviewed).toHaveBeenCalledWith(['tx-1', 'tx-2', 'tx-3'], true));
+    expect(getUnreviewedIds).toHaveBeenCalledWith(expect.objectContaining({ reviewed: false }));
+  });
+
+  it('steps back when the page it was on no longer exists', async () => {
+    renderPage();
+    await screen.findByText('Whole Foods');
+
+    getTransactions.mockImplementation(async params =>
+      (params?.page === 1
+        ? pageResponse()
+        : { ...emptyPage(), pagination: { ...emptyPage().pagination, totalPages: 1, totalCount: 2 } }) as any
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    await waitFor(() =>
+      expect(getTransactions).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 }))
+    );
+    expect(await screen.findByText('Whole Foods')).toBeInTheDocument();
   });
 
   it('requests page 2 on Next', async () => {
@@ -513,6 +558,37 @@ describe('Review mode', () => {
     await waitFor(() => expect(within(list).queryByText('Blue Bottle')).not.toBeInTheDocument());
     expect(screen.getByText('Shell')).toBeInTheDocument();
     expect(screen.getByText('2 of 2')).toBeInTheDocument();
+  });
+
+  it('reaches every row of a queue longer than one page', { timeout: 30000 }, async () => {
+    // A server that forgets answered rows, so its pages move while the reader works.
+    let open = Array.from({ length: 120 }, (_, i) => row(`q-${i}`, { name: `Shop ${i}` }));
+    const answered: string[] = [];
+    getTransactions.mockImplementation(async params => {
+      const start = ((params?.page ?? 1) - 1) * 50;
+      return {
+        transactions: open.slice(start, start + 50),
+        pagination: { totalCount: open.length, hasNext: open.length > start + 50 },
+      } as any;
+    });
+    updateTransaction.mockImplementation(async id => {
+      open = open.filter(entry => entry.id !== id);
+      answered.push(id);
+      return { success: true } as any;
+    });
+
+    renderPage('/transactions?review=1');
+    await screen.findByText('Shop 0');
+    for (let i = 0; i < 120; i += 1) {
+      await waitFor(() => expect(document.querySelector('[role="listitem"]')).not.toBeNull());
+      await act(async () => {
+        fireEvent.keyDown(window, { key: 'Enter' });
+      });
+    }
+
+    expect(await screen.findByText('All caught up.')).toBeInTheDocument();
+    expect(new Set(answered).size).toBe(120);
+    expect(open).toHaveLength(0);
   });
 
   it('says All caught up when the queue is empty', async () => {
