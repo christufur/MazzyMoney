@@ -3,6 +3,7 @@
 // check; no pattern is ever compiled from user data, so a merchant like "SQ *BLUE BOTTLE" is safe.
 
 import { PFC_DETAILED_MAP, PFC_PRIMARY_MAP } from './categories';
+import { isOwnTransfer, isPersonToPerson } from './merchantNames';
 
 export interface CategorizeInput {
   name: string;
@@ -71,7 +72,7 @@ export function categorize(tx: CategorizeInput, rules: RuleLike[]): CategorizeRe
   const rule = ordered.find(candidate => ruleMatches(candidate, tx)) ?? null;
 
   const ruleCategory = rule?.setCategory ? rule.setCategory : null;
-  const isTransfer = rule?.setTransfer ?? looksLikeTransfer(tx);
+  const isTransfer = rule?.setTransfer ?? (ruleCategory === 'Transfer' || looksLikeTransfer(tx));
 
   let category: string;
   let source: CategorizeResult['source'];
@@ -105,8 +106,14 @@ function plaidCategory(tx: CategorizeInput): string {
 }
 
 function looksLikeTransfer(tx: CategorizeInput): boolean {
+  // The bank's own words beat Plaid's guess: Plaid can label a savings transfer as income.
+  if (isOwnTransfer(tx.name)) return true;
+  // Money another person sends is not income, whatever Plaid calls it.
+  if (tx.amount < 0 && isPersonToPerson(`${tx.merchantName ?? ''} ${tx.name}`)) return true;
   // An ATM withdrawal comes out as TRANSFER_OUT, but it is spending, not a transfer.
   if (tx.pfcDetailed === 'TRANSFER_OUT_WITHDRAWAL') return false;
+  // A cash or check deposit comes in as TRANSFER_IN, but it is new money.
+  if (tx.pfcDetailed === 'TRANSFER_IN_DEPOSIT') return false;
   if (tx.pfcPrimary === 'TRANSFER_IN' || tx.pfcPrimary === 'TRANSFER_OUT') return true;
   return tx.pfcDetailed === 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT';
 }
