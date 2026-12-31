@@ -4,13 +4,14 @@
 // can read the household's pushes, so it is validated to a plain 1-64 char slug and is
 // never logged.
 
-import { Router, Request, Response } from 'express';
+import { createRouter } from '../http/types';
 import { prisma } from '../lib/prisma';
 import { authenticateToken } from '../middleware/auth';
+import { responseCache } from '../http/cache';
 import { NotifyService, isNtfyConfigured } from '../services/notifyService';
 
-const router = Router();
-router.use(authenticateToken);
+const router = createRouter();
+router.use('*', authenticateToken, responseCache);
 
 const TOPIC_PATTERN = /^[A-Za-z0-9_-]+$/;
 const TOPIC_MIN = 1;
@@ -85,21 +86,21 @@ const serialize = (user: {
  * GET /api/settings/notifications
  * The user's notification settings plus whether this server can send at all.
  */
-router.get('/notifications', async (req: Request, res: Response) => {
+router.get('/notifications', async (c) => {
   try {
     const user = await prisma.user.findUnique({
-      where: { id: req.user!.id },
+      where: { id: c.var.user.id },
       select: { ntfyTopic: true, notifyLargeOver: true, notifyWeekly: true },
     });
 
     if (!user) {
-      return res.status(404).json({ error: 'User not found' });
+      return c.json({ error: 'User not found' }, 404);
     }
 
-    res.json(serialize(user));
+    return c.json(serialize(user));
   } catch (error: any) {
     console.error('Error fetching notification settings:', error);
-    res.status(500).json({ error: 'Failed to fetch notification settings' });
+    return c.json({ error: 'Failed to fetch notification settings' }, 500);
   }
 });
 
@@ -108,16 +109,16 @@ router.get('/notifications', async (req: Request, res: Response) => {
  * Body: any of `ntfyTopic`, `notifyLargeOver`, `notifyWeekly`. Only the fields sent
  * are changed, so the page can save one control without sending the rest.
  */
-router.put('/notifications', async (req: Request, res: Response) => {
+router.put('/notifications', async (c) => {
   try {
-    const userId = req.user!.id;
-    const body = req.body ?? {};
+    const userId = c.var.user.id;
+    const body = c.var.body ?? {};
     const changes: Partial<NotificationSettings> = {};
 
     if (present(body.ntfyTopic)) {
       const topic = parseTopic(body.ntfyTopic);
       if (!topic.ok) {
-        return res.status(400).json({ error: topic.error });
+        return c.json({ error: topic.error }, 400);
       }
       changes.ntfyTopic = topic.value;
     }
@@ -125,7 +126,7 @@ router.put('/notifications', async (req: Request, res: Response) => {
     if (present(body.notifyLargeOver)) {
       const amount = parseLargeAmount(body.notifyLargeOver);
       if (!amount.ok) {
-        return res.status(400).json({ error: amount.error });
+        return c.json({ error: amount.error }, 400);
       }
       changes.notifyLargeOver = amount.value;
     }
@@ -133,13 +134,13 @@ router.put('/notifications', async (req: Request, res: Response) => {
     if (present(body.notifyWeekly)) {
       const weekly = parseWeekly(body.notifyWeekly);
       if (!weekly.ok) {
-        return res.status(400).json({ error: weekly.error });
+        return c.json({ error: weekly.error }, 400);
       }
       changes.notifyWeekly = weekly.value;
     }
 
     if (Object.keys(changes).length === 0) {
-      return res.status(400).json({ error: 'Nothing to update' });
+      return c.json({ error: 'Nothing to update' }, 400);
     }
 
     const user = await prisma.user.update({
@@ -148,10 +149,10 @@ router.put('/notifications', async (req: Request, res: Response) => {
       select: { ntfyTopic: true, notifyLargeOver: true, notifyWeekly: true },
     });
 
-    res.json(serialize(user));
+    return c.json(serialize(user));
   } catch (error: any) {
     console.error('Error updating notification settings:', error);
-    res.status(500).json({ error: 'Failed to update notification settings' });
+    return c.json({ error: 'Failed to update notification settings' }, 500);
   }
 });
 
@@ -160,19 +161,19 @@ router.put('/notifications', async (req: Request, res: Response) => {
  * Sends one push now. Unlike a real notification this skips the dedupe log, so the
  * button works as often as the user taps it.
  */
-router.post('/notifications/test', async (req: Request, res: Response) => {
+router.post('/notifications/test', async (c) => {
   try {
-    const result = await NotifyService.sendTest(req.user!.id);
+    const result = await NotifyService.sendTest(c.var.user.id);
 
     if (result.sent) {
-      return res.json({ sent: true });
+      return c.json({ sent: true });
     }
 
-    res.status(200).json({ sent: false, reason: result.reason ?? 'error' });
+    return c.json({ sent: false, reason: result.reason ?? 'error' });
   } catch (error: any) {
     // `sendTest` already swallows its own errors; this is only a last resort.
     console.error('Error sending a test notification:', error);
-    res.status(500).json({ error: 'Failed to send the test notification' });
+    return c.json({ error: 'Failed to send the test notification' }, 500);
   }
 });
 

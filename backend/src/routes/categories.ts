@@ -1,17 +1,18 @@
-import { Router, Request, Response } from 'express';
+import { createRouter } from '../http/types';
 import { authenticateToken } from '../middleware/auth';
+import { responseCache } from '../http/cache';
 import { CATEGORIES } from '../services/categories';
 
-const router = Router();
-router.use(authenticateToken);
+const router = createRouter();
+router.use('*', authenticateToken, responseCache);
 
 /**
  * GET /api/categories
  * The one display-category list. The categorizer, budgets, and the transaction
  * category picker all read it from here so they cannot drift apart.
  */
-router.get('/', (_req: Request, res: Response) => {
-  res.json({ categories: CATEGORIES });
+router.get('/', (c) => {
+  return c.json({ categories: CATEGORIES });
 });
 
 export default router;

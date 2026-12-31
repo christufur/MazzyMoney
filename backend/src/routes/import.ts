@@ -5,34 +5,25 @@
 // small: this router parses up to 6 MB and ImportService holds the file itself to 5 MB / 5,000
 // rows. Everything else is ordinary: the caller's own manual account or a 404, and no Plaid calls.
 
-import express, { Router, Request, Response, NextFunction } from 'express';
+import { createRouter } from '../http/types';
+import { jsonBody } from '../http/body';
 import { authenticateToken } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { ImportService } from '../services/importService';
 
 /** The body ceiling for this route; the CSV inside may be up to 5 MB. */
-export const IMPORT_BODY_LIMIT = '6mb';
+const IMPORT_BODY_MB = 6;
 
-const importRouter = Router();
+const importRouter = createRouter();
 
-const jsonParser = express.json({ limit: IMPORT_BODY_LIMIT });
-
-/**
- * A body that is not valid JSON, or is over the limit, answers in JSON like every other route
- * instead of express's default HTML page. Registered last: an error handler only sees errors from
- * the layers before it.
- */
-const bodyErrorHandler = (err: any, _req: Request, res: Response, next: NextFunction) => {
-  if (err?.type === 'entity.too.large') {
-    return res.status(400).json({
-      error: `Request body is too large. Send one CSV of at most 5 MB (body limit ${IMPORT_BODY_LIMIT}).`,
-    });
-  }
-  if (err?.type === 'entity.parse.failed') {
-    return res.status(400).json({ error: 'Body must be JSON: { csv, format, mapping?, dryRun? }' });
-  }
-  return next(err);
-};
+const importBody = jsonBody({
+  maxBytes: IMPORT_BODY_MB * 1024 * 1024,
+  tooLarge: (c) =>
+    c.json({
+      error: `Request body is too large. Send one CSV of at most 5 MB (body limit ${IMPORT_BODY_MB}mb).`,
+    }, 400),
+  malformed: (c) => c.json({ error: 'Body must be JSON: { csv, format, mapping?, dryRun? }' }, 400),
+});
 
 /**
  * POST /api/accounts/manual/:id/import
@@ -43,20 +34,20 @@ const bodyErrorHandler = (err: any, _req: Request, res: Response, next: NextFunc
  * 400 for an unusable file (empty, wrong header, over 5 MB, over 5,000 rows, every row invalid).
  * 404 when the account is not one of the caller's manual accounts.
  */
-importRouter.post('/:id/import', authenticateToken, jsonParser, async (req: Request, res: Response) => {
+importRouter.post('/:id/import', authenticateToken, importBody, async (c) => {
   try {
-    const userId = req.user!.id;
+    const userId = c.var.user.id;
 
     const account = await prisma.account.findFirst({
-      where: { id: req.params.id, userId, isManual: true },
+      where: { id: c.req.param('id'), userId, isManual: true },
       select: { id: true },
     });
 
     if (!account) {
-      return res.status(404).json({ error: 'MANUAL_ACCOUNT_NOT_FOUND' });
+      return c.json({ error: 'MANUAL_ACCOUNT_NOT_FOUND' }, 404);
     }
 
-    const body = req.body ?? {};
+    const body = c.var.body;
     const outcome = await ImportService.importCsv({
       userId,
       accountId: account.id,
@@ -67,16 +58,14 @@ importRouter.post('/:id/import', authenticateToken, jsonParser, async (req: Requ
     });
 
     if (!outcome.ok) {
-      return res.status(outcome.status).json({ error: outcome.error, errors: outcome.errors });
+      return c.json({ error: outcome.error, errors: outcome.errors }, outcome.status as 400);
     }
 
-    res.json(outcome.body);
+    return c.json(outcome.body);
   } catch (error: any) {
     console.error('Error importing CSV:', error);
-    res.status(500).json({ error: 'Failed to import CSV' });
+    return c.json({ error: 'Failed to import CSV' }, 500);
   }
 });
-
-importRouter.use(bodyErrorHandler);
 
 export { importRouter };

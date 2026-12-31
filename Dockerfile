@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# One image for the whole app: Express serves the API and the built React files,
+# One image for the whole app: a Bun server (Hono) serves the API and the built React files,
 # so there is a single origin, a single port, and no CORS.
 
 # --- Stage 1: build the React frontend ---------------------------------------

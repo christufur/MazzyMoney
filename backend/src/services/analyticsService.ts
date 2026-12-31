@@ -1,4 +1,4 @@
-import { prisma } from '../lib/prisma';
+import { sql, ts } from '../lib/db';
 
 /**
  * A transaction that counts toward income, expense, and budget totals.
@@ -10,6 +10,33 @@ import { prisma } from '../lib/prisma';
  */
 export const COUNTED = { isTransfer: false, hidden: false } as const;
 
+/**
+ * The start of the day `months` months back, in UTC like the stored dates. Clamped to the shorter
+ * month: a month before Dec 31 is Nov 30, where `setMonth` would overflow to Dec 1 and lose a month.
+ */
+export function monthsAgo(months: number, now: Date = new Date()): Date {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth() - months;
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month, Math.min(now.getUTCDate(), lastDay)));
+}
+
+/** The same rule for the SQL in this file. */
+const COUNTED_SQL = '"isTransfer" = false AND hidden = false';
+const CATEGORY_SQL = `coalesce(nullif("primaryCategory", ''), 'Other')`;
+
+/** Money out per month and category, added up by Postgres. Oldest month first. */
+const monthlySpending = (userId: string, from: Date): Promise<Array<{ month: string; category: string; amount: number }>> =>
+  sql.unsafe(
+    `SELECT to_char(month, 'YYYY-MM') AS month, category, amount FROM (
+       SELECT date_trunc('month', date) AS month, ${CATEGORY_SQL} AS category, sum(amount)::float8 AS amount
+       FROM transactions
+       WHERE "userId" = $1 AND ${COUNTED_SQL} AND amount > 0 AND date >= $2::timestamp
+       GROUP BY 1, 2) m
+     ORDER BY 1, 2`,
+    [userId, ts(from)]
+  );
+
 /** Round a money amount to cents at the point it is returned, never on stored values. */
 export const cents = (n: number) => Math.round(n * 100) / 100;
 
@@ -18,35 +45,14 @@ export class AnalyticsService {
    * Get spending trends over time
    */
   static async getSpendingTrends(userId: string, months: number = 12) {
-    const startDate = new Date();
-    startDate.setMonth(startDate.getMonth() - months);
+    const startDate = monthsAgo(months);
 
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        userId,
-        ...COUNTED,
-        date: { gte: startDate },
-        amount: { gt: 0 } // Only expenses
-      },
-      select: {
-        amount: true,
-        date: true,
-        primaryCategory: true,
-        merchantName: true
-      }
-    });
-
-    // Group by month and category
     const monthlyData = new Map<string, Record<string, number>>();
-    transactions.forEach(transaction => {
-      const month = transaction.date.toISOString().substring(0, 7);
-      if (!monthlyData.has(month)) {
-        monthlyData.set(month, {});
-      }
-      const monthData = monthlyData.get(month)!;
-      const category = transaction.primaryCategory || 'Other';
-      monthData[category] = (monthData[category] || 0) + transaction.amount;
-    });
+    for (const row of await monthlySpending(userId, startDate)) {
+      const month = monthlyData.get(row.month) ?? {};
+      month[row.category] = row.amount;
+      monthlyData.set(row.month, month);
+    }
 
     return Array.from(monthlyData.entries()).map(([month, data]) => ({
       month,
@@ -124,48 +130,34 @@ export class AnalyticsService {
    * Get top merchants analysis
    */
   static async getTopMerchants(userId: string, limit: number = 10) {
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        userId,
-        ...COUNTED,
-        amount: { gt: 0 },
-        merchantName: { not: null }
-      },
-      select: {
-        merchantName: true,
-        amount: true,
-        primaryCategory: true,
-        date: true
-      }
-    });
+    const rows: Array<{ name: string; category: string; spent: number; count: number; last: string }> =
+      await sql.unsafe(
+        `SELECT "merchantName" AS name, ${CATEGORY_SQL} AS category, sum(amount)::float8 AS spent,
+           count(*)::int AS count, max(date)::text AS last
+         FROM transactions
+         WHERE "userId" = $1 AND ${COUNTED_SQL} AND amount > 0 AND "merchantName" IS NOT NULL
+         GROUP BY 1, 2 ORDER BY 1, 2`,
+        [userId]
+      );
 
-    const merchantData = new Map();
-    transactions.forEach(transaction => {
-      const merchant = transaction.merchantName!;
-      if (!merchantData.has(merchant)) {
-        merchantData.set(merchant, {
-          name: merchant,
-          totalSpent: 0,
-          transactionCount: 0,
-          categories: new Set(),
-          lastTransaction: transaction.date
-        });
-      }
-      const data = merchantData.get(merchant);
-      data.totalSpent += transaction.amount;
-      data.transactionCount += 1;
-      data.categories.add(transaction.primaryCategory || 'Other');
-      if (transaction.date > data.lastTransaction) {
-        data.lastTransaction = transaction.date;
-      }
-    });
+    const merchants = new Map<string, { spent: number; count: number; categories: string[]; last: string }>();
+    for (const row of rows) {
+      const merchant = merchants.get(row.name) ?? { spent: 0, count: 0, categories: [], last: '' };
+      merchant.spent += row.spent;
+      merchant.count += row.count;
+      merchant.categories.push(row.category);
+      if (row.last > merchant.last) merchant.last = row.last;
+      merchants.set(row.name, merchant);
+    }
 
-    return Array.from(merchantData.values())
-      .map(merchant => ({
-        ...merchant,
-        totalSpent: cents(merchant.totalSpent),
-        categories: Array.from(merchant.categories),
-        averageSpent: cents(merchant.totalSpent / merchant.transactionCount)
+    return [...merchants]
+      .map(([name, merchant]) => ({
+        name,
+        totalSpent: cents(merchant.spent),
+        transactionCount: merchant.count,
+        categories: merchant.categories,
+        lastTransaction: new Date(`${merchant.last.replace(' ', 'T')}Z`),
+        averageSpent: cents(merchant.spent / merchant.count),
       }))
       .sort((a, b) => b.totalSpent - a.totalSpent)
       .slice(0, limit);
@@ -175,43 +167,25 @@ export class AnalyticsService {
    * Get spending patterns by day of week
    */
   static async getSpendingByDayOfWeek(userId: string) {
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        userId,
-        ...COUNTED,
-        amount: { gt: 0 }
-      },
-      select: {
-        amount: true,
-        date: true,
-        primaryCategory: true
-      }
+    const rows: Array<{ dow: number; total: number; count: number }> = await sql.unsafe(
+      `SELECT extract(dow FROM date)::int AS dow, sum(total)::float8 AS total, sum(count)::int AS count
+       FROM (SELECT date, sum(amount) AS total, count(*) AS count FROM transactions
+             WHERE "userId" = $1 AND ${COUNTED_SQL} AND amount > 0 GROUP BY date) days
+       GROUP BY 1`,
+      [userId]
+    );
+    const byDay = new Map(rows.map((row) => [row.dow, row]));
+
+    // Postgres counts Sunday as 0; the page lists Monday first.
+    return ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day, index) => {
+      const { total, count } = byDay.get((index + 1) % 7) ?? { total: 0, count: 0 };
+      return {
+        day,
+        totalSpent: cents(total),
+        transactionCount: count,
+        averageSpent: count > 0 ? cents(total / count) : 0,
+      };
     });
-
-    const dayData = {
-      Monday: { total: 0, count: 0 },
-      Tuesday: { total: 0, count: 0 },
-      Wednesday: { total: 0, count: 0 },
-      Thursday: { total: 0, count: 0 },
-      Friday: { total: 0, count: 0 },
-      Saturday: { total: 0, count: 0 },
-      Sunday: { total: 0, count: 0 }
-    };
-
-    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-    transactions.forEach(transaction => {
-      const dayName = dayNames[transaction.date.getUTCDay()];
-      dayData[dayName as keyof typeof dayData].total += transaction.amount;
-      dayData[dayName as keyof typeof dayData].count += 1;
-    });
-
-    return Object.entries(dayData).map(([day, data]) => ({
-      day,
-      totalSpent: cents(data.total),
-      transactionCount: data.count,
-      averageSpent: data.count > 0 ? cents(data.total / data.count) : 0
-    }));
   }
 
   /**
@@ -221,57 +195,28 @@ export class AnalyticsService {
     const startDate = new Date(Date.UTC(year, 0, 1));
     const endDate = new Date(Date.UTC(year + 1, 0, 1));
 
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        userId,
-        ...COUNTED,
-        date: { gte: startDate, lt: endDate }
-      },
-      select: {
-        amount: true,
-        date: true,
-        primaryCategory: true
-      }
-    });
+    const rows: Array<{ month: number; category: string; income: number; expenses: number }> = await sql.unsafe(
+      `SELECT extract(month FROM date)::int AS month, ${CATEGORY_SQL} AS category,
+         coalesce(-sum(amount) FILTER (WHERE amount < 0), 0)::float8 AS income,
+         coalesce(sum(amount) FILTER (WHERE amount >= 0), 0)::float8 AS expenses
+       FROM transactions
+       WHERE "userId" = $1 AND ${COUNTED_SQL} AND date >= $2::timestamp AND date < $3::timestamp
+       GROUP BY 1, 2 ORDER BY 1, 2`,
+      [userId, ts(startDate), ts(endDate)]
+    );
 
-    const monthlyData = new Map<number, {
-      month: number;
-      income: number;
-      expenses: number;
-      categories: Map<string, number>;
-    }>();
-    for (let month = 0; month < 12; month++) {
-      monthlyData.set(month, {
-        month: month + 1,
-        income: 0,
-        expenses: 0,
-        categories: new Map<string, number>()
-      });
-    }
-
-    transactions.forEach(transaction => {
-      const month = transaction.date.getUTCMonth();
-      const monthData = monthlyData.get(month)!;
-      const category = transaction.primaryCategory || 'Other';
-      
-      if (transaction.amount < 0) {
-        monthData.income += Math.abs(transaction.amount);
-      } else {
-        monthData.expenses += transaction.amount;
-        monthData.categories.set(category, (monthData.categories.get(category) || 0) + transaction.amount);
-      }
-    });
-
-    return Array.from(monthlyData.values()).map(month => {
-      const income = cents(month.income);
-      const expenses = cents(month.expenses);
+    return Array.from({ length: 12 }, (_, index) => {
+      const inMonth = rows.filter((row) => row.month === index + 1);
+      const income = cents(inMonth.reduce((sum, row) => sum + row.income, 0));
+      const expenses = cents(inMonth.reduce((sum, row) => sum + row.expenses, 0));
+      const top = inMonth.reduce((best, row) => (row.expenses > best.expenses ? row : best), { category: 'Other', expenses: 0 });
       return {
-        ...month,
+        month: index + 1,
         income,
         expenses,
+        categories: {},
         netIncome: cents(income - expenses),
-        topCategory: Array.from(month.categories.entries())
-          .sort(([,a], [,b]) => (b as number) - (a as number))[0]?.[0] || 'Other'
+        topCategory: top.category,
       };
     });
   }
@@ -280,44 +225,13 @@ export class AnalyticsService {
    * Get spending forecast based on historical data
    */
   static async getSpendingForecast(userId: string) {
-    const sixMonthsAgo = new Date();
-    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
+    const rows = await monthlySpending(userId, monthsAgo(6));
+    const months = new Set(rows.map((row) => row.month)).size;
 
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        userId,
-        ...COUNTED,
-        date: { gte: sixMonthsAgo },
-        amount: { gt: 0 }
-      },
-      select: {
-        amount: true,
-        date: true,
-        primaryCategory: true
-      }
-    });
-
-    // Calculate average monthly spending by category
-    const categoryAverages = new Map();
-    const monthlyTotals = new Map();
-
-    transactions.forEach(transaction => {
-      const month = transaction.date.toISOString().substring(0, 7);
-      const category = transaction.primaryCategory || 'Other';
-      
-      if (!monthlyTotals.has(month)) {
-        monthlyTotals.set(month, new Map());
-      }
-      const monthData = monthlyTotals.get(month);
-      monthData.set(category, (monthData.get(category) || 0) + transaction.amount);
-    });
-
-    // Calculate averages
-    const months = Array.from(monthlyTotals.keys()).length;
-    for (const [month, categories] of monthlyTotals) {
-      for (const [category, amount] of categories) {
-        categoryAverages.set(category, (categoryAverages.get(category) || 0) + amount / months);
-      }
+    // Average monthly spending by category
+    const categoryAverages = new Map<string, number>();
+    for (const row of rows) {
+      categoryAverages.set(row.category, (categoryAverages.get(row.category) ?? 0) + row.amount / months);
     }
 
     // Generate forecast for next month
@@ -335,29 +249,13 @@ export class AnalyticsService {
   }
 
   private static async getSpendingByCategoryInRange(userId: string, startDate: Date, endDate: Date) {
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        userId,
-        ...COUNTED,
-        date: { gte: startDate, lt: endDate },
-        amount: { gt: 0 }
-      },
-      select: {
-        amount: true,
-        primaryCategory: true
-      }
-    });
-
-    const categorySpending: Record<string, number> = {};
-    transactions.forEach(transaction => {
-      const category = transaction.primaryCategory || 'Other';
-      categorySpending[category] = (categorySpending[category] || 0) + transaction.amount;
-    });
-
-    for (const category of Object.keys(categorySpending)) {
-      categorySpending[category] = cents(categorySpending[category]);
-    }
-
-    return categorySpending;
+    const rows: Array<{ category: string; amount: number }> = await sql.unsafe(
+      `SELECT ${CATEGORY_SQL} AS category, sum(amount)::float8 AS amount
+       FROM transactions
+       WHERE "userId" = $1 AND ${COUNTED_SQL} AND amount > 0 AND date >= $2::timestamp AND date < $3::timestamp
+       GROUP BY 1 ORDER BY 1`,
+      [userId, ts(startDate), ts(endDate)]
+    );
+    return Object.fromEntries(rows.map((row) => [row.category, cents(row.amount)]));
   }
 }

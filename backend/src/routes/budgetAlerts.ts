@@ -1,34 +1,40 @@
-import { Router, Request, Response } from 'express';
+import type { Context } from 'hono';
+import { createRouter } from '../http/types';
 import { prisma } from '../lib/prisma';
 import { authenticateToken } from '../middleware/auth';
+import { responseCache } from '../http/cache';
 
-const router = Router({ mergeParams: true });
-router.use(authenticateToken);
+const router = createRouter();
 
-router.get('/', async (req: Request, res: Response) => {
+/** `budgetId` comes from the parent mount (`/:budgetId/alerts`), which the route types cannot see. */
+const params = (c: Context) => c.req.param() as { budgetId: string; alertId: string };
+
+router.use('*', authenticateToken, responseCache);
+
+router.get('/', async (c) => {
   try {
-    const userId = req.user!.id;
-    const { budgetId } = req.params;
+    const userId = c.var.user.id;
+    const { budgetId } = params(c);
 
     const alerts = await prisma.budgetAlert.findMany({
       where: { budgetId, userId }
     });
 
-    res.json({ alerts });
+    return c.json({ alerts });
   } catch (error) {
     console.error('Error fetching budget alerts:', error);
-    res.status(500).json({ error: 'Failed to fetch budget alerts' });
+    return c.json({ error: 'Failed to fetch budget alerts' }, 500);
   }
 });
 
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', async (c) => {
   try {
-    const userId = req.user!.id;
-    const { budgetId } = req.params;
-    const { thresholdPercent, alertType, emailEnabled = true, isEnabled = true } = req.body;
+    const userId = c.var.user.id;
+    const { budgetId } = params(c);
+    const { thresholdPercent, alertType, emailEnabled = true, isEnabled = true } = c.var.body;
 
     if (!thresholdPercent || !alertType) {
-      return res.status(400).json({ error: 'thresholdPercent and alertType are required' });
+      return c.json({ error: 'thresholdPercent and alertType are required' }, 400);
     }
 
     const budget = await prisma.budget.findFirst({
@@ -36,7 +42,7 @@ router.post('/', async (req: Request, res: Response) => {
     });
 
     if (!budget) {
-      return res.status(404).json({ error: 'Budget not found' });
+      return c.json({ error: 'Budget not found' }, 404);
     }
 
     const alert = await prisma.budgetAlert.create({
@@ -50,29 +56,29 @@ router.post('/', async (req: Request, res: Response) => {
       }
     });
 
-    res.status(201).json({ alert });
+    return c.json({ alert }, 201);
   } catch (error: any) {
     if (error.code === 'P2002') {
-      return res.status(409).json({ error: 'Alert already exists for this budget and alert type' });
+      return c.json({ error: 'Alert already exists for this budget and alert type' }, 409);
     }
 
     console.error('Error creating budget alert:', error);
-    res.status(500).json({ error: 'Failed to create budget alert' });
+    return c.json({ error: 'Failed to create budget alert' }, 500);
   }
 });
 
-router.put('/:alertId', async (req: Request, res: Response) => {
+router.put('/:alertId', async (c) => {
   try {
-    const userId = req.user!.id;
-    const { budgetId, alertId } = req.params;
-    const { thresholdPercent, alertType, emailEnabled, isEnabled } = req.body;
+    const userId = c.var.user.id;
+    const { budgetId, alertId } = params(c);
+    const { thresholdPercent, alertType, emailEnabled, isEnabled } = c.var.body;
 
     const alert = await prisma.budgetAlert.findFirst({
       where: { id: alertId, budgetId, userId }
     });
 
     if (!alert) {
-      return res.status(404).json({ error: 'Alert not found' });
+      return c.json({ error: 'Alert not found' }, 404);
     }
 
     const updatedAlert = await prisma.budgetAlert.update({
@@ -88,38 +94,38 @@ router.put('/:alertId', async (req: Request, res: Response) => {
       }
     });
 
-    res.json({ alert: updatedAlert });
+    return c.json({ alert: updatedAlert });
   } catch (error: any) {
     if (error.code === 'P2002') {
-      return res.status(409).json({ error: 'Alert already exists for this budget and alert type' });
+      return c.json({ error: 'Alert already exists for this budget and alert type' }, 409);
     }
 
     console.error('Error updating budget alert:', error);
-    res.status(500).json({ error: 'Failed to update budget alert' });
+    return c.json({ error: 'Failed to update budget alert' }, 500);
   }
 });
 
-router.delete('/:alertId', async (req: Request, res: Response) => {
+router.delete('/:alertId', async (c) => {
   try {
-    const userId = req.user!.id;
-    const { budgetId, alertId } = req.params;
+    const userId = c.var.user.id;
+    const { budgetId, alertId } = params(c);
 
     const alert = await prisma.budgetAlert.findFirst({
       where: { id: alertId, budgetId, userId }
     });
 
     if (!alert) {
-      return res.status(404).json({ error: 'Alert not found' });
+      return c.json({ error: 'Alert not found' }, 404);
     }
 
     await prisma.budgetAlert.delete({
       where: { id: alertId }
     });
 
-    res.json({ message: 'Alert deleted successfully' });
+    return c.json({ message: 'Alert deleted successfully' });
   } catch (error) {
     console.error('Error deleting budget alert:', error);
-    res.status(500).json({ error: 'Failed to delete budget alert' });
+    return c.json({ error: 'Failed to delete budget alert' }, 500);
   }
 });
 

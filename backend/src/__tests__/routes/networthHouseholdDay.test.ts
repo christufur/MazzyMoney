@@ -27,7 +27,7 @@ mock.module('../../lib/plaid', () => ({
 }));
 
 // Bun hoists mock.module above the imports, so the app below already uses the fake.
-import { app } from '../../index';
+import { app } from '../testApp';
 import { prisma } from '../../lib/prisma';
 import { householdDay } from '../../services/notifyService';
 

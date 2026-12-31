@@ -1,21 +1,23 @@
-import { Router, Request, Response } from 'express';
+import { createRouter } from '../http/types';
 import { prisma } from '../lib/prisma';
 import { authenticateToken } from '../middleware/auth';
+import { responseCache } from '../http/cache';
 import { Budget } from '../../prisma/generated/prisma';
 import {
   BudgetSyncService,
   addMonths,
   isMonthKey,
-  monthStart
+  monthStart,
+  type SpendingTable
 } from '../services/budgetSyncService';
 import { BudgetAlertService } from '../services/budgetAlertService';
 import { cents } from '../services/analyticsService';
 import { CATEGORIES } from '../services/categories';
 import budgetAlertRouter from './budgetAlerts';
 
-const router = Router();
-router.use(authenticateToken);
-router.use('/:budgetId/alerts', budgetAlertRouter);
+const router = createRouter();
+router.use('*', authenticateToken, responseCache);
+router.route('/:budgetId/alerts', budgetAlertRouter);
 
 const KNOWN_CATEGORIES: readonly string[] = CATEGORIES;
 
@@ -29,11 +31,13 @@ const toAmount = (value: unknown): number =>
 /** The budget fields the page uses, plus one month's numbers and the chart history. */
 const serializeBudget = async (
   budget: Budget & { budgetAlerts?: unknown[] },
-  month: string
+  month: string,
+  table?: SpendingTable
 ) => {
+  const spending = table ?? (await BudgetSyncService.loadSpending(budget.userId, [budget], month));
   const [snapshot, history] = await Promise.all([
-    BudgetSyncService.budgetForMonth(budget, month),
-    BudgetSyncService.history(budget, month)
+    BudgetSyncService.budgetForMonth(budget, month, spending),
+    BudgetSyncService.history(budget, month, undefined, spending)
   ]);
 
   return {
@@ -54,26 +58,26 @@ const serializeBudget = async (
 
 // GET /api/budgets/suggestions - What the last 3 full months say to budget.
 // Registered before /:id so a suggestion request is never read as a budget id.
-router.get('/suggestions', async (req: Request, res: Response) => {
+router.get('/suggestions', async (c) => {
   try {
-    const userId = req.user!.id;
+    const userId = c.var.user.id;
     const { months, suggestions } = await BudgetSyncService.suggestBudgets(userId);
 
-    res.json({ months, suggestions });
+    return c.json({ months, suggestions });
   } catch (error: any) {
     console.error('Error fetching budget suggestions:', error);
-    res.status(500).json({ error: 'Failed to fetch budget suggestions' });
+    return c.json({ error: 'Failed to fetch budget suggestions' }, 500);
   }
 });
 
 // GET /api/budgets?month=YYYY-MM - Budgets with spending, rollover and history
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', async (c) => {
   try {
-    const userId = req.user!.id;
-    const requested = req.query.month ?? BudgetSyncService.currentMonth();
+    const userId = c.var.user.id;
+    const requested = c.req.query('month') ?? BudgetSyncService.currentMonth();
 
     if (!isMonthKey(requested)) {
-      return res.status(400).json({ error: 'month must be in YYYY-MM format' });
+      return c.json({ error: 'month must be in YYYY-MM format' }, 400);
     }
 
     const month = requested;
@@ -90,8 +94,9 @@ router.get('/', async (req: Request, res: Response) => {
       include: { budgetAlerts: true }
     });
 
+    const table = await BudgetSyncService.loadSpending(userId, budgets, month);
     const rows = await Promise.all(
-      budgets.map((budget) => serializeBudget(budget, month))
+      budgets.map((budget) => serializeBudget(budget, month, table))
     );
 
     const totals = rows.reduce(
@@ -104,7 +109,7 @@ router.get('/', async (req: Request, res: Response) => {
       { budgeted: 0, spent: 0, available: 0, remaining: 0 }
     );
 
-    res.json({
+    return c.json({
       month,
       budgets: rows,
       totals: {
@@ -116,32 +121,32 @@ router.get('/', async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     console.error('Error fetching budgets:', error);
-    res.status(500).json({ error: 'Failed to fetch budgets' });
+    return c.json({ error: 'Failed to fetch budgets' }, 500);
   }
 });
 
 // POST /api/budgets - Create a monthly budget active from its start month
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', async (c) => {
   try {
-    const userId = req.user!.id;
-    const { name, category, amount, rollover, startMonth } = req.body;
+    const userId = c.var.user.id;
+    const { name, category, amount, rollover, startMonth } = c.var.body;
 
     if (!name || typeof name !== 'string' || !name.trim()) {
-      return res.status(400).json({ error: 'Name is required' });
+      return c.json({ error: 'Name is required' }, 400);
     }
 
     if (!isValidCategory(category)) {
-      return res.status(400).json({ error: 'Invalid category' });
+      return c.json({ error: 'Invalid category' }, 400);
     }
 
     const parsedAmount = toAmount(amount);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      return res.status(400).json({ error: 'Amount must be greater than 0' });
+      return c.json({ error: 'Amount must be greater than 0' }, 400);
     }
 
     const month = startMonth ?? BudgetSyncService.currentMonth();
     if (!isMonthKey(month)) {
-      return res.status(400).json({ error: 'startMonth must be in YYYY-MM format' });
+      return c.json({ error: 'startMonth must be in YYYY-MM format' }, 400);
     }
 
     // One active budget per category: budgets repeat, so two would double count.
@@ -150,7 +155,7 @@ router.post('/', async (req: Request, res: Response) => {
     });
 
     if (existing) {
-      return res.status(409).json({ error: `You already have a budget for ${category}` });
+      return c.json({ error: `You already have a budget for ${category}` }, 409);
     }
 
     const budget = await prisma.budget.create({
@@ -173,43 +178,43 @@ router.post('/', async (req: Request, res: Response) => {
       include: { budgetAlerts: true }
     });
 
-    res.status(201).json({
+    return c.json({
       budget: await serializeBudget(created, BudgetSyncService.currentMonth())
-    });
+    }, 201);
   } catch (error: any) {
     console.error('Error creating budget:', error);
-    res.status(500).json({ error: 'Failed to create budget' });
+    return c.json({ error: 'Failed to create budget' }, 500);
   }
 });
 
 // PUT /api/budgets/:id - Update name, category, amount or rollover
-router.put('/:id', async (req: Request, res: Response) => {
+router.put('/:id', async (c) => {
   try {
-    const userId = req.user!.id;
-    const { id } = req.params;
-    const { name, category, amount, rollover } = req.body;
+    const userId = c.var.user.id;
+    const { id } = c.req.param();
+    const { name, category, amount, rollover } = c.var.body;
 
     const budget = await prisma.budget.findFirst({
       where: { id, userId }
     });
 
     if (!budget) {
-      return res.status(404).json({ error: 'Budget not found' });
+      return c.json({ error: 'Budget not found' }, 404);
     }
 
     if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
-      return res.status(400).json({ error: 'Name is required' });
+      return c.json({ error: 'Name is required' }, 400);
     }
 
     if (category !== undefined && !isValidCategory(category)) {
-      return res.status(400).json({ error: 'Invalid category' });
+      return c.json({ error: 'Invalid category' }, 400);
     }
 
     let parsedAmount: number | undefined;
     if (amount !== undefined) {
       parsedAmount = toAmount(amount);
       if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-        return res.status(400).json({ error: 'Amount must be greater than 0' });
+        return c.json({ error: 'Amount must be greater than 0' }, 400);
       }
     }
 
@@ -220,7 +225,7 @@ router.put('/:id', async (req: Request, res: Response) => {
       });
 
       if (duplicate) {
-        return res.status(409).json({ error: `You already have a budget for ${nextCategory}` });
+        return c.json({ error: `You already have a budget for ${nextCategory}` }, 409);
       }
     }
 
@@ -240,48 +245,48 @@ router.put('/:id', async (req: Request, res: Response) => {
 
     await BudgetAlertService.evaluateBudgetAlerts(updatedBudget, snapshot);
 
-    res.json({ budget: await serializeBudget(updatedBudget, current) });
+    return c.json({ budget: await serializeBudget(updatedBudget, current) });
   } catch (error: any) {
     console.error('Error updating budget:', error);
-    res.status(500).json({ error: 'Failed to update budget' });
+    return c.json({ error: 'Failed to update budget' }, 500);
   }
 });
 
 // DELETE /api/budgets/:id
-router.delete('/:id', async (req: Request, res: Response) => {
+router.delete('/:id', async (c) => {
   try {
-    const userId = req.user!.id;
-    const { id } = req.params;
+    const userId = c.var.user.id;
+    const { id } = c.req.param();
 
     const budget = await prisma.budget.findFirst({
       where: { id, userId }
     });
 
     if (!budget) {
-      return res.status(404).json({ error: 'Budget not found' });
+      return c.json({ error: 'Budget not found' }, 404);
     }
 
     await prisma.budget.delete({
       where: { id }
     });
 
-    res.json({ message: 'Budget deleted successfully' });
+    return c.json({ message: 'Budget deleted successfully' });
   } catch (error: any) {
     console.error('Error deleting budget:', error);
-    res.status(500).json({ error: 'Failed to delete budget' });
+    return c.json({ error: 'Failed to delete budget' }, 500);
   }
 });
 
 // GET /api/budgets/categories
-router.get('/categories', async (req: Request, res: Response) => {
+router.get('/categories', async (c) => {
   try {
-    const userId = req.user!.id;
+    const userId = c.var.user.id;
     const categories = await BudgetSyncService.getAvailableCategories(userId);
 
-    res.json({ categories });
+    return c.json({ categories });
   } catch (error: any) {
     console.error('Error fetching categories:', error);
-    res.status(500).json({ error: 'Failed to fetch categories' });
+    return c.json({ error: 'Failed to fetch categories' }, 500);
   }
 });
 
