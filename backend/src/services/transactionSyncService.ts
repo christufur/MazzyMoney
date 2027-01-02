@@ -475,7 +475,7 @@ export class TransactionSyncService {
         const carried = pending?.userId === userId ? pending : null;
 
         const categorized = this.categorizePlaidTransaction(transaction, accountId, rules);
-        const fields = plaidFields(transaction, accountId);
+        const fields = plaidFields(transaction, accountId, existing?.authorizedDate ?? carried?.date);
         const displayName = displayNameFor(transaction, categorized);
 
         // A USER/RULE category survives the pending -> posted hand-off.
@@ -492,7 +492,7 @@ export class TransactionSyncService {
             hidden: categorized.hidden,
             merchantDisplay: displayName,
             notes: carried?.notes ?? null,
-            reviewed: carried?.reviewed ?? isOlderThanReviewWindow(fields.date),
+            reviewed: carried?.reviewed ?? isOlderThanReviewWindow(fields.postedDate),
           });
 
           // A big new charge is worth a buzz. Pending rows wait for their posted version,
@@ -575,7 +575,7 @@ export class TransactionSyncService {
           continue;
         }
 
-        const fields = plaidFields(transaction, accountId);
+        const fields = plaidFields(transaction, accountId, existing?.authorizedDate);
 
         if (existing && existing.categorySource !== 'PLAID') {
           // USER / RULE owns the category, notes and reviewed flag: only Plaid's own fields move.
@@ -628,7 +628,7 @@ export class TransactionSyncService {
     const rows = await prisma.transaction.findMany({
       where: { userId, OR: [{ amount: { lt: 0 } }, { isTransfer: true }] },
       select: {
-        id: true, accountId: true, name: true, merchantName: true, amount: true, date: true,
+        id: true, accountId: true, name: true, merchantName: true, amount: true, date: true, postedDate: true,
         isTransfer: true, categorySource: true, primaryCategory: true,
       },
       orderBy: [{ date: 'asc' }, { id: 'asc' }],
@@ -653,7 +653,8 @@ export class TransactionSyncService {
 
     for (const flagged of [true, false]) {
       leaving = leaving.filter((out) => {
-        const daysApart = (row: { date: Date }) => Math.abs(row.date.getTime() - out.date.getTime()) / 86_400_000;
+        const daysApart = (row: { date: Date; postedDate: Date | null }) =>
+          Math.abs((row.postedDate ?? row.date).getTime() - (out.postedDate ?? out.date).getTime()) / 86_400_000;
         const side = (arriving.get(cents(out.amount)) ?? [])
           .filter((row) =>
             row.isTransfer === flagged &&
@@ -690,6 +691,8 @@ export class TransactionSyncService {
         id: true,
         plaidTransactionId: true,
         userId: true,
+        date: true,
+        authorizedDate: true,
         notes: true,
         reviewed: true,
         primaryCategory: true,
@@ -915,17 +918,26 @@ export function* batches(items: PlaidTransactionLike[]): Generator<PlaidTransact
   if (batch.length > 0) yield batch;
 }
 
-/** Fields that always come straight from Plaid, whatever the category source is. */
-function plaidFields(transaction: PlaidTransactionLike, accountId: string) {
+/**
+ * Fields that always come straight from Plaid, whatever the category source is.
+ *
+ * Plaid's `date` becomes the posting day once a charge clears, so a December purchase that clears
+ * in January would move to January's budget. `date` here stays the day of the purchase;
+ * `knownPurchase` is that day from the stored row, for when Plaid sends no `authorized_date`.
+ */
+function plaidFields(transaction: PlaidTransactionLike, accountId: string, knownPurchase?: Date | null) {
   const pfc = transaction.personal_finance_category ?? null;
+  const postedDate = new Date(transaction.date);
+  const authorizedDate = transaction.authorized_date ? new Date(transaction.authorized_date) : knownPurchase ?? null;
 
   return {
     accountId,
     name: transaction.name,
     merchantName: transaction.merchant_name ?? null,
     amount: cents(transaction.amount),
-    date: new Date(transaction.date),
-    authorizedDate: transaction.authorized_date ? new Date(transaction.authorized_date) : null,
+    date: authorizedDate && authorizedDate < postedDate ? authorizedDate : postedDate,
+    authorizedDate,
+    postedDate,
     pending: transaction.pending ?? false,
     pendingTransactionId: transaction.pending_transaction_id ?? null,
     pfcPrimary: pfc?.primary ?? null,

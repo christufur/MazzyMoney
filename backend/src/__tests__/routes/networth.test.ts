@@ -338,7 +338,9 @@ describe('GET /api/networth', () => {
         data: { userId: USER_ID, accountId, name: 'x', amount, date: utcDaysAgo(daysAgo) },
       });
     await tx(checking.id, 10, -2000); // paycheck in
-    await tx(checking.id, 5, 400); // rent out
+    // Rent, bought on day 7 but booked on day 5: the balance moves on the booking day.
+    const rent = await tx(checking.id, 7, 400);
+    await prisma.transaction.update({ where: { id: rent.id }, data: { postedDate: utcDaysAgo(5) } });
     await tx(card.id, 3, 300); // a charge on the card
     await tx(checking.id, 0, 600); // spent today, already in today's snapshot
 
@@ -350,6 +352,7 @@ describe('GET /api/networth', () => {
     // Before the paycheck: 1000 + 600 + 400 − 2000 = 0 in checking, nothing owed, 401(k) held at 5000.
     expect(pointFor(points, utcDaysAgo(11))).toMatchObject({ assets: 5000, liabilities: 0 });
     expect(pointFor(points, utcDaysAgo(10))).toMatchObject({ assets: 7000, liabilities: 0 });
+    expect(pointFor(points, utcDaysAgo(6))).toMatchObject({ assets: 7000, liabilities: 0 });
     expect(pointFor(points, utcDaysAgo(5))).toMatchObject({ assets: 6600, liabilities: 0 });
     expect(pointFor(points, utcDaysAgo(3))).toMatchObject({ assets: 6600, liabilities: 300 });
     expect(pointFor(points, utcDaysAgo(1))).toMatchObject({ assets: 6600, liabilities: 300 });

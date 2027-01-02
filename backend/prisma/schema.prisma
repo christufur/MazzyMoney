@@ -128,8 +128,9 @@ model Transaction {
   name           String
   merchantName   String?
   amount         Float // Positive for expenses, negative for income
-  date           DateTime
+  date           DateTime // the day of the purchase: budgets and totals count it here
   authorizedDate DateTime?
+  postedDate     DateTime? // the day the bank booked it; null = same as `date`
 
   // Categories
   primaryCategory  String?
@@ -168,7 +169,7 @@ model Transaction {
   // The migration also adds a trigram search index, which Prisma cannot describe (and ignores).
   @@index([userId, date(sort: Desc), id(sort: Desc), amount, primaryCategory, isTransfer, hidden, merchantName], map: "transactions_totals_idx")
   // Covering index for the net worth history: daily totals per account.
-  @@index([accountId, date, amount, pending])
+  @@index([accountId, date, amount, pending, postedDate])
   @@index([primaryCategory])
   @@index([userId, reviewed])
   @@map("transactions")
