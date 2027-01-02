@@ -177,17 +177,17 @@ async function loadFirstDays(ids: string[]): Promise<SnapshotRow[]> {
       SELECT * FROM balance_snapshots s WHERE s."accountId" = ids.id ORDER BY s.date LIMIT 1) f`);
 }
 
-/** Net money out per account and day, up to the account's first snapshot. */
+/** Net money out per account and posting day (when the balance moved), up to the account's first snapshot. */
 async function loadDailyTotals(ids: string[], today: Date) {
   const rows: Array<{ accountId: string; day: number; amount: number }> = await sql`
-    SELECT ids.id AS "accountId", (t.date::date - '1970-01-01'::date) AS day, t.amount
+    SELECT ids.id AS "accountId", (t.posted::date - '1970-01-01'::date) AS day, t.amount
     FROM (SELECT json_array_elements_text(${idList(ids)}::text::json) AS id) ids
     CROSS JOIN LATERAL (SELECT min(date) AS first FROM balance_snapshots WHERE "accountId" = ids.id) f
     CROSS JOIN LATERAL (
-      SELECT date, sum(amount)::float8 AS amount FROM transactions
-      WHERE "accountId" = ids.id AND date < f.first + 1
+      SELECT coalesce("postedDate", date) AS posted, sum(amount)::float8 AS amount FROM transactions
+      WHERE "accountId" = ids.id AND date < f.first + 1 AND coalesce("postedDate", date) < f.first + 1
         AND date <= ${ts(today)}::text::timestamp AND NOT pending
-      GROUP BY date) t`;
+      GROUP BY 1) t`;
   return rows.map((row) => ({ accountId: row.accountId, date: day(row.day), amount: row.amount }));
 }
 
@@ -197,7 +197,7 @@ async function hasEarlierTransactions(ids: string[], today: Date): Promise<boole
       SELECT 1 FROM transactions t
       WHERE t."accountId" IN (SELECT json_array_elements_text(${idList(ids)}::text::json))
         AND NOT t.pending AND t.date <= ${ts(today)}::text::timestamp
-        AND t.date < (SELECT min(date) FROM balance_snapshots s WHERE s."accountId" = t."accountId") + 1
+        AND coalesce(t."postedDate", t.date) < (SELECT min(date) FROM balance_snapshots s WHERE s."accountId" = t."accountId") + 1
     ) AS found`;
   return row.found;
 }

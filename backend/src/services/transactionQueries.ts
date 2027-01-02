@@ -27,7 +27,7 @@ const COLUMNS = [
   ...[
     'id', 'plaidTransactionId', 'importHash', 'userId', 'accountId', 'name', 'merchantName', 'amount',
   ].map((column) => `t."${column}"`),
-  iso('date'), iso('authorizedDate'),
+  iso('date'), iso('authorizedDate'), iso('postedDate'),
   ...[
     'primaryCategory', 'detailedCategory', 'categories', 'pfcPrimary', 'pfcDetailed', 'merchantDisplay',
     'notes', 'pending', 'pendingTransactionId', 'isTransfer', 'hidden', 'reviewed', 'city', 'region', 'country',

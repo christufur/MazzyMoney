@@ -43,6 +43,7 @@ mock.module('../../lib/plaid', () => ({
 // Bun hoists mock.module above the imports, so the service below already uses the fake.
 import { prisma } from '../../lib/prisma';
 import { TransactionSyncService } from '../../services/transactionSyncService';
+import { BudgetSyncService } from '../../services/budgetSyncService';
 
 function emptyPage(nextCursor: string, hasMore = false) {
   return {
@@ -267,7 +268,8 @@ describe('TransactionSyncService', () => {
     expect(saved[0].amount).toBe(12.35);
     expect(saved[1].amount).toBe(-5);
     expect(saved[2].amount).toBe(100);
-    expect(saved[0].date.toISOString()).toBe('2026-10-30T00:00:00.000Z');
+    expect(saved[0].date.toISOString()).toBe('2026-10-29T00:00:00.000Z');
+    expect(saved[0].postedDate!.toISOString()).toBe('2026-10-30T00:00:00.000Z');
     expect(saved[0].authorizedDate!.toISOString()).toBe('2026-10-29T00:00:00.000Z');
 
     const item = await prisma.plaidItem.findUnique({ where: { id: ITEM_ID } });
@@ -583,6 +585,47 @@ describe('TransactionSyncService', () => {
     expect(rows[0].categorySource).toBe('USER');
     expect(rows[0].pending).toBe(false);
     expect(rows[0].amount).toBe(12.4);
+  });
+
+  it('keeps a purchase in its own month when it clears in the next one', async () => {
+    await seedAccounts();
+    const [withDate, without] = [`cusp-a-${stamp}`, `cusp-b-${stamp}`];
+    const both = (overrides: (id: string) => Record<string, any>) =>
+      [withDate, without].map((id) => plaidTransaction({ amount: 50, ...overrides(id) }));
+    const posted = (id: string) => ({
+      transaction_id: `${id}-posted`,
+      pending_transaction_id: `${id}-pending`,
+      date: '2026-11-02',
+      // Some banks send no authorized_date: then the pending row's day is the purchase day.
+      authorized_date: id === withDate ? '2026-10-31' : null,
+    });
+    const budget = {
+      userId: USER_ID, category: 'Food & Dining', startDate: new Date('2026-10-01'),
+    } as any;
+    const spent = async () => {
+      const rows = await prisma.transaction.findMany({ where: { plaidTransactionId: { startsWith: 'cusp-' }, userId: USER_ID } });
+      const table = await BudgetSyncService.loadSpending(
+        USER_ID, [{ ...budget, category: rows[0].primaryCategory }], '2026-11');
+      return { rows, months: Object.fromEntries(table.get(rows[0].primaryCategory!)!) };
+    };
+
+    queuedPages([{
+      added: both((id) => ({ transaction_id: `${id}-pending`, pending: true, date: '2026-10-31', authorized_date: null })),
+      next: 'cusp-1',
+    }]);
+    await TransactionSyncService.syncItem(ITEM_ID);
+    const before = (await spent()).months;
+
+    // Cleared, then changed again by Plaid after the pending row is gone.
+    for (const page of [{ added: both(posted), next: 'cusp-2' }, { modified: both(posted), next: 'cusp-3' }]) {
+      queuedPages([page]);
+      await TransactionSyncService.syncItem(ITEM_ID);
+      const { rows, months } = await spent();
+      expect(months).toEqual(before);
+      expect(months['2026-11']).toBeUndefined();
+      expect(rows.map((row) => [row.pending, row.date.toISOString().slice(0, 10), row.postedDate!.toISOString().slice(0, 10)]))
+        .toEqual([[false, '2026-10-31', '2026-11-02'], [false, '2026-10-31', '2026-11-02']]);
+    }
   });
 
   it('keeps a pending row the user filed under Transfer a transfer once it posts', async () => {
